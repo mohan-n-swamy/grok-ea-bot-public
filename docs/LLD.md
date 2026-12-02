@@ -1,0 +1,60 @@
+# Low-Level Design (LLD) & Operations Runbook — Autonomous Executive Assistant & GTD Operating Loop
+
+This document defines the module responsibilities, environment contract, and operational procedures for `grok-ea-bot-public`.
+
+## 1. Module and File Inventory
+
+| Path | Responsibility |
+|---|---|
+| `twin/desk.py` | Core GTD matter triage, status transitions, and action-item extraction |
+| `twin/meetings.py` | Calendar invite reader and attendee-context pre-meeting brief generator |
+| `twin/email_adapter.py` | Read-only email normalization and thread grouping adapter |
+| `twin/store.py` | Markdown + frontmatter persistence and duplicate-action supersession |
+| `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
+| `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
+| `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
+| `tests/` | 71-test suite covering GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+
+## 2. Environment Variable Contract
+
+| Variable | Default / Example | Required | Description |
+|---|---|---|---|
+| `EA_DRY_RUN` | `true` | Yes | Keep true in shadow mode so proposed mutations log 1010 DRY-RUN without executing |
+| `EA_STATE_DIR` | `~/.local/state/ea-bot` | Yes | Directory holding PAUSE flag and broker-audit.jsonl |
+| `EA_MAX_REQUESTS_PER_RUN` | `1` | Yes | Maximum model invocations permitted per scheduled tick |
+| `EA_MAX_TOKENS_PER_RUN` | `8000` | Yes | Hard token ceiling per run enforced by ActionBroker |
+| `VAULT_PATH` | `./sample-vault` | Yes | Read-only path to your Markdown knowledge vault |
+| `BOT_OUTBOX_PATH` | `./sample-vault/bot-inbox/ea` | Yes | Exclusive create-only directory for assistant note outputs |
+| `LLM_PROVIDER` | `grok` | Yes | Model CLI/provider backend (grok, claude, or local) |
+
+## 3. Extension Recipe
+
+1. Run `python3 bin/ea-demo.py` and `pytest -q tests/` to inspect the GTD matter format and broker audit log locally.
+2. Copy `ea_shadow/SOURCE.template.md` to `ea_shadow/SOURCE.md` and fill in your schedule, timezone, watched folders, and allowed read accounts.
+3. Run in `EA_DRY_RUN=true` shadow mode for one full week, reviewing `broker-audit.jsonl` (`1010 DRY-RUN`) before unlocking any live write path.
+
+## 4. Operations Runbook
+
+### 1. Emergency pause all scheduled assistant runs
+
+```bash
+touch ~/.local/state/ea-bot/PAUSE   # every subsequent run logs 1050 BLOCKED: pause
+```
+
+### 2. Resume shadow dry-run mode
+
+```bash
+rm -f ~/.local/state/ea-bot/PAUSE && export EA_DRY_RUN=true
+```
+
+### 3. Inspect recent broker decisions
+
+```bash
+tail -n 20 ~/.local/state/ea-bot/broker-audit.jsonl
+```
+
+### 4. Run full regression suite
+
+```bash
+pytest -q tests/
+```

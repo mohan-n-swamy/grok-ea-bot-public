@@ -1,0 +1,23 @@
+--- a/ob-mirror.py	2026-11-16 08:39:43.945091266 +0000
++++ b/ob-mirror.py	2026-11-16 08:39:43.968091320 +0000
+@@ -19,7 +19,8 @@
+ except Exception: idx = {}
+ seen, wrote, same, keys, nums = set(), 0, 0, 0, 0
+ for root, dirs, files in os.walk(src):
+-    dirs[:] = [d for d in dirs if d not in skip]
++    rr = os.path.relpath(root, src)  # a skip entry with a slash is a path under SRC (0.inbox/capture), else a folder name
++    dirs[:] = [d for d in dirs if d not in skip and os.path.normpath(os.path.join(rr, d)) not in skip]
+     for f in files:
+         if not f.endswith(".md"): continue
+         sp = os.path.join(root, f); rel = os.path.relpath(sp, src); seen.add(rel)
+--- a/ob-ingest-stripped	2026-11-16 08:39:43.946091268 +0000
++++ b/ob-ingest-stripped	2026-11-16 08:39:43.968091320 +0000
+@@ -6,7 +6,7 @@
+ # OB_DRY_RUN=1 passes through (no DB, no embed). Exit: 0 ok, 1 sync failure, 3 residue found (no ingest), 2 mirror error.
+ set -uo pipefail
+ L=$HOME/lean/bin; M=$HOME/.local/state/lean/ob-mirror; mkdir -p $M; chmod 700 $M
+-python3 $L/ob-mirror.py $HOME/vaults/KnowledgeGarden $M/KnowledgeGarden --skip .processor,raw,9.restricted,ios-capture-classifier,_dead,oracle-review || exit 2
++python3 $L/ob-mirror.py $HOME/vaults/KnowledgeGarden $M/KnowledgeGarden --skip .processor,raw,9.restricted,ios-capture-classifier,_dead,oracle-review,0.inbox/capture,raw/captures/digest || exit 2
+ python3 $L/ob-mirror.py $HOME/vaults/engineering-hub $M/engineering-hub --skip "claude projects" || exit 2
+ python3 $L/ob-mirror.py $HOME/.agents/specs $M/agents-specs || exit 2
+ [ -e "$M/KnowledgeGarden/9.restricted" ] && { echo "ob-ingest-stripped: 9.restricted present in mirror, refusing"; exit 3; }

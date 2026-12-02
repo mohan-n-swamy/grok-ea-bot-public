@@ -1,0 +1,12 @@
+# TEMPLATE ONLY. Never install until SOURCE.md supplies schedule and timezone,
+# and the runtime, sync, gateway boundary and budget checks pass.
+[Unit]
+Description=Mohan EA shadow schedule (unconfigured)
+
+[Timer]
+OnCalendar=@SOURCE_SCHEDULE_WITH_TIMEZONE@
+Persistent=false
+Unit=ea-shadow.service
+
+[Install]
+WantedBy=timers.target

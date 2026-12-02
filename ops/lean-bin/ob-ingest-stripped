@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# ob-ingest-stripped (P2/R7): continuous phone-stripped ingest. Builds the stripped mirror of the three ingest
+# roots (ob-mirror.py; 9.restricted and the other skip folders are never copied), refuses to ingest unless
+# `phone-strip --count` on the whole mirror is 0, then runs the unchanged ~/.local/bin/openbrain-sync.sh with its
+# roots pointed at the mirror (KNOWLEDGE_VAULT/engineering_hub/AGENTS_SPECS are its documented overrides).
+# OB_DRY_RUN=1 passes through (no DB, no embed). Exit: 0 ok, 1 sync failure, 3 residue found (no ingest), 2 mirror error.
+set -uo pipefail
+L=$HOME/lean/bin; M=$HOME/.local/state/lean/ob-mirror; mkdir -p $M; chmod 700 $M
+python3 $L/ob-mirror.py $HOME/vaults/KnowledgeGarden $M/KnowledgeGarden --skip .processor,raw,9.restricted,ios-capture-classifier,_dead,oracle-review,0.inbox/capture,raw/captures/digest || exit 2
+python3 $L/ob-mirror.py $HOME/vaults/engineering-hub $M/engineering-hub --skip "claude projects" || exit 2
+python3 $L/ob-mirror.py $HOME/.agents/specs $M/agents-specs || exit 2
+[ -e "$M/KnowledgeGarden/9.restricted" ] && { echo "ob-ingest-stripped: 9.restricted present in mirror, refusing"; exit 3; }
+if ! python3 $L/phone-strip --count $M/KnowledgeGarden $M/engineering-hub $M/agents-specs > $M/.residue.txt 2>&1; then
+  echo "ob-ingest-stripped: residue in mirror ($(head -1 $M/.residue.txt)); NOT ingesting"; exit 3; fi
+echo "ob-ingest-stripped: residue 0; running openbrain-sync.sh on the mirror (dry_run=${OB_DRY_RUN:-0})"
+KNOWLEDGE_VAULT=$M/KnowledgeGarden engineering_hub=$M/engineering-hub AGENTS_SPECS=$M/agents-specs exec bash $HOME/.local/bin/openbrain-sync.sh

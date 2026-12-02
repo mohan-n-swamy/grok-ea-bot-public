@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""phone-strip (R1, privacy §9): drop phone*/mobile*/whatsapp* frontmatter keys and scrub phone numbers
+(E.164 / international / Indian 10-digit mobiles, spaced or dashed) and WhatsApp JIDs from markdown.
+Runs BEFORE chunking/ingest and before any provider payload. Never prints a matched value.
+  phone-strip FILE|-            write stripped text to stdout
+  phone-strip --count PATH...   count-only scan (files, keys, numbers); prints counts and file paths, never values
+Exit: 0 ok (strip) / count==0, 1 count>0 (scan mode), 2 usage."""
+import re, sys, os
+KEY = re.compile(r'^(\s*)(phone|mobile|whatsapp|wa_id|cell)[\w-]*\s*:', re.I)
+NUM = re.compile(r'(?<![\w/.:=#-])(?:'
+                 r'\+\d{1,3}[\s().-]{0,2}(?:\d[\s().-]{0,2}){6,13}\d'          # +CC international
+                 r'|(?:0|91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}'               # Indian mobile
+                 r'|\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}'
+                 r'|0\d{2,4}[\s-]\d{3,4}[\s-]?\d{4}'                    # landline with STD code                  # NANP 555-123-4567
+                 r')(?![\w])')
+WA = re.compile(r'\b\d{8,15}@(?:s\.whatsapp\.net|c\.us|g\.us)\b')
+def strip(text):
+    out, keys, nums = [], 0, 0
+    lines = text.split("\n"); fm = lines[:1] == ["---"]; in_fm = fm; skip_cont = False
+    for i, l in enumerate(lines):
+        if in_fm and i > 0 and l.strip() == "---": in_fm = False; skip_cont = False; out.append(l); continue
+        if in_fm:
+            if KEY.match(l): keys += 1; skip_cont = True; continue
+            if skip_cont and (l.startswith("  ") or l.startswith("- ") or l.startswith("\t")): continue
+            skip_cont = False
+        l, n1 = WA.subn("[wa-id removed]", l); l, n2 = NUM.subn("[phone removed]", l); nums += n1 + n2
+        out.append(l)
+    return "\n".join(out), keys, nums
+def main(a):
+    if not a: print(__doc__, file=sys.stderr); return 2
+    if a[0] == "--count":
+        files = keys = nums = 0; hits = []
+        for p in a[1:]:
+            walk = [p] if os.path.isfile(p) else [os.path.join(r, f) for r, d, fs in os.walk(p)
+                     for f in fs if f.endswith(".md") and not any(x.startswith(".") and x != "." for x in os.path.relpath(r, p).split(os.sep))]
+            for f in walk:
+                try: t = open(f, encoding="utf-8", errors="ignore").read()
+                except OSError: continue
+                _, k, n = strip(t)
+                if k or n: files += 1; keys += k; nums += n; hits.append(f)
+        print(f"phone-strip count: files_with_hits={files} frontmatter_keys={keys} numbers={nums}")
+        for h in hits[:2000]: print(f"  hit {h}")
+        return 1 if files else 0
+    t = sys.stdin.read() if a[0] == "-" else open(a[0], encoding="utf-8").read()
+    s, k, n = strip(t); sys.stdout.write(s); print(f"phone-strip: keys={k} numbers={n}", file=sys.stderr); return 0
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

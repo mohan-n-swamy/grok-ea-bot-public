@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "name": "grok-ea-bot-public",
+  "title": "Autonomous Executive Assistant & GTD Operating Loop",
+  "description": "Fail-closed Autonomous Executive Assistant & GTD Operating Loop: shadow LLM runner, PAUSE/DRY-RUN broker, email thread-to-matter state machine, pre-meeting briefs, and chase loop.",
+  "license": "MIT",
+  "url": "https://mohan-n-swamy.github.io/repos/grok-ea-bot-public/",
+  "repository": "https://github.com/mohan-n-swamy/grok-ea-bot-public",
+  "documentationUrl": "https://mohan-n-swamy.github.io/repos/grok-ea-bot-public/llms-full.txt",
+  "llmsTxtUrl": "https://mohan-n-swamy.github.io/repos/grok-ea-bot-public/llms.txt",
+  "aiManifestUrl": "https://mohan-n-swamy.github.io/repos/grok-ea-bot-public/ai-manifest.json",
+  "capabilities": [
+    "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates.",
+    "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments.",
+    "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`).",
+    "Dormant-by-default preflight (`ea_shadow/run.py`), `SOURCE.template.md` specification contract, and hardened `systemd` unit/timer templates (`120s` timeout, zero auto-restart).",
+    "Zero-credential local simulation (`python3 bin/ea-demo.py`) and 71 passing unit tests (`tests/`)."
+  ],
+  "keywords": [
+    "executive-assistant",
+    "gtd",
+    "ai-agents",
+    "personal-assistant",
+    "task-automation",
+    "email-triage",
+    "workflow-automation",
+    "second-brain",
+    "python",
+    "systemd"
+  ]
+}

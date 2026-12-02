@@ -1,0 +1,4 @@
+#!/bin/bash
+# gtd-twin entry point (launchd and CLI). Code lives in the gtd-twin repo, outside the vault (C-07).
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+cd "$DIR" && exec /usr/bin/env python3 -m twin.cli "$@"

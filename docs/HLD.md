@@ -1,0 +1,34 @@
+# High-Level Design (HLD) — Autonomous Executive Assistant & GTD Operating Loop
+
+A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
+
+## 1. System Topology
+
+```mermaid
+flowchart LR
+    Mail["Read-Only Mail & Calendar"] --> Twin["twin/ GTD Matter Engine"]
+    OB["Open Brain MCP (Search Only)"] --> Twin
+    Twin --> Shadow["ea_shadow/ LLM Runner (1 req / 8K tok)"]
+    Shadow --> Broker["ActionBroker (PAUSE · Budget · DRY-RUN)"]
+    Broker -->|"1010 DRY-RUN / 1000 EXEC"| Audit["broker-audit.jsonl"]
+    Twin -->|"create-only"| Outbox["bot-inbox/ea/*.md"]
+```
+
+## 2. Architectural Decisions and Rejected Alternatives
+
+| Decision | Why It Holds | Rejected Alternative |
+|---|---|---|
+| Containment outside model prompts | Prompt instructions cannot stop prompt injection from untrusted emails; `PAUSE`, `DRY_RUN`, and read-only mounts enforce boundaries in OS/Python code. | Prompt-only 'ask before sending' rules |
+| Thread-to-Matter projection instead of per-email tasks | A 12-message email thread is one GTD matter whose state updates as replies arrive, preventing duplicate task explosion. | One task per unread email |
+| Exit 78 fail-closed preflight (`ea_shadow/run.py`) | Refuses unattended execution until `SOURCE.md`, schedule, and credential boundaries are explicitly provisioned. | Silent fallback defaults on unconfigured hosts |
+
+## 3. Data Flow and Failure Boundaries
+
+1. **Configuration Boundary:** Startup validates `.env` variables and declarative config schemas before accepting traffic or running scheduled jobs.
+2. **Adapter Boundary:** External services (databases, chat channels, HRMS, warehouses, or LLM providers) sit behind explicit adapter modules so failures stay isolated and testable with local mocks.
+3. **Observability and Audit:** State transitions and job executions emit structured logs and deterministic status records rather than mutating state silently.
+
+## 4. Scaling Notes
+
+- **1x to 10x load:** Single-node Docker Compose or process supervisor handles standard team workloads with indexed database queries and bounded worker concurrency.
+- **First bottleneck at 10x+:** High-frequency webhook or batch ingestion queues; mitigate by separating the stateless HTTP receiver from background worker processes sharing Redis or PostgreSQL locks.
