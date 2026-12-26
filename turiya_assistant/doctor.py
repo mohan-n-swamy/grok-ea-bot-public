@@ -12,20 +12,21 @@ import stat
 import sys
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import door, file, own, settings, sources, timers
 from .collect import SourceError
 from .route import FAILED, OK as WORKED
 from .settings import Settings, SettingsError
-from .sources import web
+from .sources import web, whatsapp
 from .text import clean
 from .timers import Machine
 from .vault import OWN, STATE, STATUS, Vault, VaultError, load_secret
 
 OK, WARNING, PROBLEM = "ok", "warning", "problem"
 GOOGLE = "See docs/GOOGLE-SETUP.md"
+WHATSAPP = "See docs/WHATSAPP-SETUP.md"
 SETUP, RUN = "turiya-assistant setup", "turiya-assistant run"
 BLOCK = re.compile(rb"<!--\s*/?\s*x\s*:\s*([a-z]+)", re.I)
 
@@ -160,9 +161,32 @@ def _one_source(name: str, chosen: Settings) -> str:
     return f"{path} is a calendar"
 
 
-def _sources(chosen: Settings, timer: bool) -> Iterator[Check]:
+def _whatsapp(chosen: Settings, now: datetime) -> Iterator[Check]:
+    """The chat file and its reader. Says how many lines there are, and nothing of what is in them."""
+    path = chosen.whatsapp
+    good, bad = whatsapp.check(path, chosen.private, chosen.zone)
+    yield Check("whatsapp", OK, f"The chat file is there and yours alone. Messages in it: {good}")
+    if bad:
+        yield Check("whatsapp", WARNING, f"Lines in the chat file that make no sense: {bad}. They are left out", WHATSAPP)
+    seen = whatsapp.health(path, chosen.private)
+    if seen is None:  # another program made the file, or the reader has never connected
+        changed = datetime.fromtimestamp(Vault(path.parent, chosen.private).changed(path.name), chosen.zone)
+        if now - changed > timedelta(days=1):
+            yield Check("whatsapp", WARNING, f"The chat file has not changed since {changed:%Y-%m-%d %H:%M}, so the reader may have stopped", WHATSAPP)
+        return
+    ts, live = seen
+    if now.timestamp() - ts > 600:
+        yield Check("whatsapp", WARNING, f"The reader is not running, or is not connected. It last was at {datetime.fromtimestamp(ts, chosen.zone):%Y-%m-%d %H:%M}", WHATSAPP)
+    elif not live:
+        yield Check("whatsapp", WARNING, "The reader is connected, but no message has come in for a day. If that is unlikely, start it again", WHATSAPP)
+
+
+def _sources(chosen: Settings, timer: bool, now: datetime) -> Iterator[Check]:
     wanted = {"folder": chosen.folders, "calendar": chosen.calendar_file or chosen.calendar_online, "mail": chosen.mail,
-              "files": chosen.sources}
+              "files": chosen.sources, "whatsapp": chosen.whatsapp}
+    if chosen.chats_stay_here and chosen.company_bots:
+        yield Check("whatsapp", PROBLEM, f"The notes can hold WhatsApp chats that may not go to an AI company, and bots.names has {', '.join(chosen.company_bots)}",
+                    f"{SETUP} asks again. Or take that bot out, and do not give it `boot` or `ask`")
     if not any(wanted.values()):
         yield Check("sources", WARNING, "No source is set, so there is nothing to read yet", SETUP)
         return
@@ -179,11 +203,17 @@ def _sources(chosen: Settings, timer: bool) -> Iterator[Check]:
                         f"Save the secret in a file and set {secret[1]}. {GOOGLE}")
             continue
         try:
+            if name == "whatsapp":
+                yield from _whatsapp(chosen, now)
+                continue
             yield Check(name, OK, _start(_one_source(name, chosen)))
         except FileNotFoundError:
             yield Check(name, PROBLEM, "The file is missing", GOOGLE if name in ("calendar", "mail") else SETUP)
-        except (SourceError, VaultError, OSError) as err:
-            yield Check(name, PROBLEM, _start(_reason(err)), GOOGLE if name in ("calendar", "mail") else SETUP)
+        except (SourceError, VaultError, OSError, OverflowError, ValueError) as err:
+            fix = GOOGLE if name in ("calendar", "mail") else SETUP
+            if name == "whatsapp":
+                fix = f"chmod 600 {own.shell_word(chosen.whatsapp)}" if "chmod 600" in str(err) and "health" not in str(err) else WHATSAPP
+            yield Check(name, PROBLEM, _start(_reason(err)), fix)
 
 
 def _last_run(vault: Vault, now: datetime) -> Iterator[Check]:
@@ -282,7 +312,7 @@ def look(path: Path | None, private: tuple[str, ...], vault: Path | None, machin
         found += checks
         if notes:
             found += _own_notes(notes)
-        found += _sources(chosen, timer)
+        found += _sources(chosen, timer, now.astimezone(chosen.zone))
         if notes:
             found += _last_run(notes, now.astimezone(chosen.zone))
     found += timer_checks
@@ -298,7 +328,7 @@ def healthy(checks: list[Check]) -> bool:
 def as_text(checks: list[Check]) -> str:
     lines = []
     for one in checks:
-        lines.append(f"  {one.state:<9}{_start(one.part).replace('n brain', 'n Brain'):<12}{one.text}")
+        lines.append(f"  {one.state:<9}{_start(one.part).replace('n brain', 'n Brain').replace('Whatsapp', 'WhatsApp'):<12}{one.text}")
         if one.fix:
             lines.append(f"  {'':<21}Fix: {one.fix}")
     count = [sum(one.state == state for one in checks) for state in (PROBLEM, WARNING)]

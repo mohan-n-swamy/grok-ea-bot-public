@@ -12,7 +12,7 @@ from . import demo, doctor, door, file, guide, route, settings, sources, timers
 from .answer import ask
 from .collect import Setup, SourceError
 from .settings import Settings, SettingsError
-from .text import clean
+from .text import clean, label
 from .vault import RUN_LOCK, STATUS, Vault, VaultError, private_names
 
 DEMO_FOLDER = Path("turiya-assistant-demo")
@@ -43,6 +43,13 @@ def _notes(chosen: Settings) -> Vault:
     return vault
 
 
+def _chats(chosen: Settings) -> None:
+    """The commands cannot know who reads their output, so they say what the person decided. Not in the output itself."""
+    if chosen.chats_stay_here:
+        print("Note: this can hold WhatsApp chats, and you have not agreed to send those to an AI company. Give what `boot` and "
+              "`ask` print only to an AI on this computer.", file=sys.stderr)
+
+
 def _show(args) -> int:
     chosen = _settings(args)
     private_names(chosen.private)
@@ -61,6 +68,8 @@ def _show(args) -> int:
             ("Notes to read", ", ".join(map(str, chosen.folders)) or "not set"),
             ("Calendar", "a private web address" if chosen.calendar_online else str(chosen.calendar_file or "not set")),
             ("Mail", f"{chosen.mail.user} at {chosen.mail.server}, read-only" if chosen.mail else "not set"),
+            ("WhatsApp", f"{chosen.whatsapp}. Its text may {'not ' if chosen.chats_stay_here else ''}go to an AI company" if chosen.whatsapp
+             else "not set"),
             ("Source limits", f"{chosen.timeout} seconds, {chosen.days} days"),
             ("Switched off", ", ".join(chosen.off) or "none"),
             ("Open Brain", "on" if chosen.open_brain else "off")):
@@ -98,8 +107,8 @@ def _run(args) -> int:
         result = demo.run(vault, demo.SAMPLES, chosen)
     else:
         if not sources.configured(chosen):
-            raise SettingsError("there is nothing to read: sources.folder is not set, and there is no folder, calendar "
-                                "or mail either. Set one, or try the sample data with: run --sample")
+            raise SettingsError("there is nothing to read: sources.folder is not set, and there is no folder, calendar, "
+                                "mail or WhatsApp file either. Set one, or try the sample data with: run --sample")
         if chosen.owner is None:
             raise SettingsError("owner.name is not set, so I cannot tell your messages from other people's")
         vault = _notes(chosen)
@@ -115,6 +124,7 @@ def _run(args) -> int:
     print(f"{result.changed} notes changed. Nothing was sent.")
     if chosen.bots:
         print(f"Your bots can read these notes with `turiya-assistant boot` and `ask`: {clean(', '.join(chosen.bots))}")
+    _chats(chosen)
     return _warn(result)
 
 
@@ -134,7 +144,7 @@ def _when(stamp: str) -> str:
 
 def _row(name: str, entry: dict, unit: str) -> str:
     state = clean(entry["state"])
-    line = (f"  {clean(name).capitalize():<12}{state:<9}{int(entry['items_count']):>5} {unit:<8}"
+    line = (f"  {label(clean(name)):<12}{state:<9}{int(entry['items_count']):>5} {unit:<8}"
             f"{int(entry['duration_ms']):>6} ms")
     if state == route.OK:
         return line
@@ -159,7 +169,8 @@ def _report(status: dict) -> str:
 
 
 def _ask(args) -> int:
-    vault = _notes(_settings(args))
+    chosen = _settings(args)
+    vault = _notes(chosen)
     hits = ask(vault, args.question)
     if not hits:
         print("I found nothing about that in your notes.")
@@ -171,6 +182,7 @@ def _ask(args) -> int:
         name = note[:-3]
         print(f"{hit.heading + ' · ' if hit.heading else ''}{hit.text}")
         print(f"  Source: [{name}](<{note}>), line {hit.line}")
+    _chats(chosen)
     return 0
 
 
@@ -178,6 +190,7 @@ def _boot(args) -> int:
     chosen = _settings(args)
     out, there = door.boot(_notes(chosen), datetime.now(chosen.zone), args.max_chars, door.as_json if args.json else door.as_text)
     print(out)
+    _chats(chosen)
     if not there:
         print("There are no notes from this assistant here yet. Make them with: turiya-assistant run", file=sys.stderr)
     return 0 if there else 1

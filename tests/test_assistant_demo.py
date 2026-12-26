@@ -717,7 +717,7 @@ class SettingsFile(Case):
         self.assertEqual(shown, {"Owner": "not set", "Notes folder": "not set", "Private folders": "private, 0.capture",
                                  "Time zone": "Europe/London (from this computer)", "Working hours": "09:00 to 18:00",
                                  "Morning brief": "not set", "Bots": "none", "Sources folder": "not set", "Notes to read": "not set",
-                                 "Calendar": "not set", "Mail": "not set", "Source limits": "15 seconds, 7 days",
+                                 "Calendar": "not set", "Mail": "not set", "WhatsApp": "not set", "Source limits": "15 seconds, 7 days",
                                  "Switched off": "none",
                                  "Open Brain": "off"})
 
@@ -735,7 +735,7 @@ class SettingsFile(Case):
                                  "Time zone": "Etc/UTC (from this computer)",
                                  "Working hours": "09:00 to 18:00", "Morning brief": "07:00", "Bots": "Assistant",
                                  "Sources folder": "not set", "Notes to read": "not set", "Calendar": "not set",
-                                 "Mail": "not set", "Source limits": "15 seconds, 7 days", "Switched off": "none",
+                                 "Mail": "not set", "WhatsApp": "not set", "Source limits": "15 seconds, 7 days", "Switched off": "none",
                                  "Open Brain": "off"})
         if tomllib:
             self.assertEqual(self.shown("--config", example)[0], shown)

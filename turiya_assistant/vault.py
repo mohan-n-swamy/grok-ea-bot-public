@@ -169,8 +169,9 @@ def _named_parts(path: Path) -> tuple[str, ...]:
     return parts
 
 
-def load_secret(path: Path, private: tuple[str, ...], what: str) -> str:
-    """A password or private address from a file that only its owner can open. The errors hold neither text nor path."""
+@contextmanager
+def open_own(path: Path, private: tuple[str, ...], what: str):
+    """A file that only its owner can open, such as a password or chats. The errors hold neither text nor path."""
     vault = Vault(path.parent, private, what)
     try:
         vault._path(path.name)  # refuses a private folder
@@ -180,10 +181,19 @@ def load_secret(path: Path, private: tuple[str, ...], what: str) -> str:
         raise VaultError(f"the {what} file is a link, or is in a private folder") from None
     except OSError:
         raise VaultError(f"the {what} file is missing or could not be opened") from None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):  # a folder cannot be opened below, and a pipe never ends
+        os.close(fd)
+        raise VaultError(f"the {what} file is not a file")
     with os.fdopen(fd, "rb") as f:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise VaultError(f"the {what} file can be opened by others. Make it yours alone with chmod 600")
+        yield f
+
+
+def load_secret(path: Path, private: tuple[str, ...], what: str) -> str:
+    """A password or private address."""
+    with open_own(path, private, what) as f:
         data = f.read(10_000)
     try:
         return data.decode("utf-8").strip()

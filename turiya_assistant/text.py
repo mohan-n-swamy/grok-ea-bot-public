@@ -35,6 +35,11 @@ def clean(value: str, limit: int = 400) -> str:
     return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
 
 
+def label(source: str) -> str:
+    """The name of a source, for a heading or the start of a line."""
+    return "WhatsApp" if source == "whatsapp" else source.capitalize()
+
+
 def md(value: str, limit: int = 400) -> str:
     """Clean text, escaped so that Markdown and notes apps show it and never act on it."""
     line = clean(value, limit)

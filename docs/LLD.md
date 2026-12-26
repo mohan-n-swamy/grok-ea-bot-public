@@ -17,6 +17,10 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/sources/ics.py` | The iCalendar reader. No network |
 | `turiya_assistant/sources/web.py` | Fetches the private calendar address: `https` only, public addresses only, no redirects |
 | `turiya_assistant/sources/imap.py` | The mailbox, read-only |
+| `turiya_assistant/sources/whatsapp.py` | The file that the WhatsApp reader writes. No network |
+| `readers/whatsapp/src/sync.js` | The optional WhatsApp reader: the connection, the messages and the files |
+| `readers/whatsapp/src/heartbeat.js`, `version.js`, `status-ack.js` | If it is connected, which version it says it is, and the receipt for status posts |
+| `tests/whatsapp_guard.py` | The check that the reader can only read and that its library is pinned |
 | `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
 | `turiya_assistant/file.py`, `text.py` | File: the four outputs, what goes to the archive, and the escaping of incoming text |
 | `turiya_assistant/answer.py` | Answer: word matching over the notes |
@@ -37,7 +41,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | Tests covering the assistant demo, route, sources, filing and door, setup and undo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo, route, sources, filing and door, setup and undo, WhatsApp, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
 
 ### `turiya-assistant` commands
 
@@ -73,7 +77,7 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | `time.brief` | not set | A time such as `07:00`. `setup` puts it into the timer, in the time of this computer. After a change, run `setup` again |
 | `bots.names` | `[]` | Shown at the end of `run` |
 | `sources.folder` | not set | A full path, or one that starts with `~/`. May hold `calendar.json`, `mail.json` and `chat.json` for `run`, which needs the folder to exist. A real calendar or mailbox replaces its file |
-| `sources.off` | `[]` | `calendar`, `mail`, `chat` or `folder`. Drops the stored copies of its messages, so its to-dos leave the list for the archive |
+| `sources.off` | `[]` | `calendar`, `mail`, `chat`, `folder` or `whatsapp`. Drops the stored copies of its messages, so its to-dos leave the list for the archive |
 | `sources.timeout` | `15` | Seconds for each source, 1 to 600 |
 | `sources.days` | `7` | 1 to 90. How far back mail and notes go, and the calendar both ways |
 | `folder.paths` | `[]` | Full paths. Private folders, hidden folders and links inside them are never opened |
@@ -81,6 +85,8 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | `calendar.online` | `false` | Reads the address in `TURIYA_CALENDAR_ADDRESS`, or in `calendar.address_file` |
 | `mail.user` | not set | Switches mail on. The password is in `TURIYA_IMAP_PASSWORD`, or in `mail.password_file` |
 | `mail.server`, `mail.port`, `mail.folder` | `imap.gmail.com`, `993`, `INBOX` | IMAP over TLS. The certificate is always checked |
+| `whatsapp.file` | not set | Switches WhatsApp on. The file of the reader, with mode `0600` or stricter, not a link, and not in a private folder |
+| `whatsapp.share_with_ai` | `false` | May chat text go to an AI company? With `false`, also while WhatsApp is switched off, `setup` names no bot of a company in `bots.names`, and `doctor` reports one as a problem |
 | `open_brain.enabled` | `false` | `true` shows "optional: unavailable", because no adapter ships yet |
 
 Mail and the calendar need `owner.email`. A secret file must be your own, with mode `0600` or stricter, not a link, and not in a private folder.
@@ -129,6 +135,24 @@ If the timer files are right and the timer is off, `setup` shows that it will st
 | `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
 | `title`, `text`, `link` | Text. Only a plain `https` link is written |
 
+### The WhatsApp file
+
+`messages.jsonl` has one JSON object on each line, and new ones are added at the end. A line of more than 100,000 bytes, or one that breaks the form, is left out and counted in the daily note. A last line without a line end is still being written, so it is waited for. If no line can be read, the source fails and its last good messages are used.
+
+| Field | Meaning |
+|---|---|
+| `v` | `1` |
+| `id`, `chat`, `sender` | The message, and codes for the chat and the person. `sender` is null for your own |
+| `ts` | When it was sent, in whole seconds since 1970 |
+| `group`, `from_me` | `true` or `false` |
+| `chat_name`, `sender_name` | Names, or null. The newest name in the file counts |
+| `type` | `text`, `image`, `video`, `document`, `audio`, `sticker` or `other` |
+| `text` | The words, at most 10,000 characters, or null |
+
+`health.json` beside it has `state` (`open`, or `quiet` when no message was sent to you for a day), `ts`, `last_message` and `first_open`. It is written each minute while the reader is connected, so `doctor` warns when `ts` is more than 10 minutes old.
+
+The reader uses one environment variable, `TURIYA_WHATSAPP_DIR`. It ends with `0` after Ctrl-C or a normal stop, `1` after a fault, and `3` when it needs you. After a lost connection it tries again after 2 seconds, then twice as long each time, up to 5 minutes.
+
 ### The door: `boot`, `ask` and `capture`
 
 The command needs Python 3.9 or newer on Linux or macOS (POSIX), because it locks with `fcntl`. Windows is not supported.
@@ -155,7 +179,7 @@ The first time is local, the second is UTC. The ID is made from the UTC date, wo
 
 ### Markers and the archive
 
-Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief`, `archive` and `capture` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1` from `run`, or an error and exit code `2` from `capture`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
+Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat`, `folder` and `whatsapp` in the daily note, and `person`, `todo`, `brief`, `archive` and `capture` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1` from `run`, or an error and exit code `2` from `capture`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
 
 `Archive/YYYY-MM.md` gets the rows that leave `To-do.md` and the "Mail, meetings and chats" of a person, under the day they were archived. The month is the one of the run.
 
@@ -227,4 +251,5 @@ tail -n 20 ~/.local/state/ea-bot/broker-audit.jsonl
 
 ```bash
 python3 -m unittest discover -s tests
+(cd readers/whatsapp && node --test)
 ```

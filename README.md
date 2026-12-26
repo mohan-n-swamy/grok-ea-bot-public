@@ -2,7 +2,7 @@
 
 It reads your mail, calendar and chats, writes what matters into your own notes, and any AI you use can answer from them.
 
-**Today you can try the demo, or set it up on your own notes, calendar and mail, read-only.** The mail and calendar connections have not been tested against a live Google account. It cannot connect to a chat account yet.
+**Today you can try the demo, or set it up on your own notes, calendar and mail, read-only.** WhatsApp is possible too. It is off unless you choose it, because the way to read it is unofficial and [your account could be restricted](docs/WHATSAPP-SETUP.md). None of these connections has been tested against a live Google or WhatsApp account.
 
 ## Try it
 
@@ -37,7 +37,7 @@ bin/turiya-assistant setup
 It takes six steps:
 
 1. **Detect** your Python, time zone, settings, Obsidian folders and scheduler. For Obsidian it reads Obsidian's own list and searches no folder.
-2. **Ask** at most seven questions: notes folder, sources, private folders, which AI may read your mail, time of the morning brief, which bot, and background or manual. Each has a recommended answer. Some choices need a detail, such as which file.
+2. **Ask** at most seven questions: notes folder, sources, private folders, which AI may read your mail, time of the morning brief, which bot, and background or manual. Each has a recommended answer. Some choices need a detail, such as which file. WhatsApp has two questions of its own: the risk, and if chat text may go to an AI company. Both are "no" unless you say yes.
 3. **Preview** every file it will make or change.
 4. **Write** after a yes. An existing settings file is copied first and then changed only where needed.
 5. **Test** with `doctor`, without the network.
@@ -65,11 +65,12 @@ bin/turiya-assistant undo            # remove the timer and restore your old set
 | A calendar as an `.ics` file | `calendar.file` | No |
 | A calendar by its private web address | `calendar.online`. See [Google setup](docs/GOOGLE-SETUP.md) | Yes |
 | Mail over IMAP, such as Gmail | `mail.user`. See [Google setup](docs/GOOGLE-SETUP.md) | Yes |
+| WhatsApp chats, from a separate reader. **Unofficial: your account is at risk** | `whatsapp.file`. See [WhatsApp setup](docs/WHATSAPP-SETUP.md) | Not `run` itself. The reader does |
 | Files you make yourself: `calendar.json`, `mail.json`, `chat.json` | `sources.folder`. Use the form of the [samples](turiya_assistant/samples), with local times | No |
 
 **A repeating meeting shows only on its first date.** Later dates are not worked out yet.
 
-`setup` sets the first four for you. By hand, set `owner.name`, `owner.email` and `notes.folder` in the [settings](#settings) too. The notes folder must exist already. Then:
+`setup` sets all but the last for you. By hand, set `owner.name`, `owner.email` and `notes.folder` in the [settings](#settings) too. The notes folder must exist already. Then:
 
 ```bash
 bin/turiya-assistant run      # run the five steps and show how each one went
@@ -94,7 +95,7 @@ Three commands are the door to your notes. They use no AI and no network, so you
 
 `capture` only adds. The same words again on the same day (UTC) are taken for a retry and are not added twice. It writes to `Inbox.md` and not to `0.capture`, because that folder is private.
 
-Copy the instructions for your AI: [Grok](docs/bots/grok.md), [Claude](docs/bots/claude.md), [Gemini](docs/bots/gemini.md) or [ChatGPT](docs/bots/chatgpt.md). **What the commands print goes to the company behind that AI.** ChatGPT in a browser cannot run commands, so there you paste the output yourself.
+Copy the instructions for your AI: [Grok](docs/bots/grok.md), [Claude](docs/bots/claude.md), [Gemini](docs/bots/gemini.md) or [ChatGPT](docs/bots/chatgpt.md). **What the commands print goes to the company behind that AI.** If you use WhatsApp and have not agreed to that for chats, use only an AI on your own computer. ChatGPT in a browser cannot run commands, so there you paste the output yourself.
 
 ## How it works
 
@@ -106,7 +107,7 @@ Copy the instructions for your AI: [Grok](docs/bots/grok.md), [Claude](docs/bots
 | **Answer** | Answers questions from the notes, with a link to the source note |
 | **Act** | Proposes actions. It cannot carry them out |
 
-- **It sends nothing.** A test fails if a send call appears anywhere in this repo.
+- **It sends no mail or chat message.** A test fails if a send call appears anywhere in this repo. The optional WhatsApp reader does send [technical receipts](docs/WHATSAPP-SETUP.md#what-it-does-and-does-not-do), as every linked device does.
 - **It cannot change your mailbox.** It opens the folder read-only and leaves unread mail unread. A test fails if the code calls anything that could change mail.
 - **It never opens private folders.** These are `private` and `0.capture`, any in your settings file, and any you add with `--private NAME`. A link that passes through one is refused too.
 - **It archives and never deletes.** When a message is no longer in your sources, its to-do and its line in the person's note move to a monthly note such as `Archive/2026-03.md`. Rows there are only added. If the archive cannot be written, the notes that would lose a row stay as they are and `run` says so.
@@ -133,24 +134,26 @@ bin/turiya-assistant settings   # show what is in use
 | `time.brief` | not set | `setup`: a background run also starts at this time. Run `setup` again after you change it |
 | `bots.names` | none | `run` names them when it says that the notes are ready |
 | `sources.folder` | not set | `run` |
-| `sources.off` | none | `run` and `demo` skip these: `calendar`, `mail`, `chat` or `folder` |
+| `sources.off` | none | `run` and `demo` skip these: `calendar`, `mail`, `chat`, `folder` or `whatsapp` |
 | `sources.timeout` | `15` | `run` and `demo`: the seconds each source may take |
 | `sources.days` | `7` | `run`: how far back mail and notes go, and the calendar both ways |
 | `folder.paths` | none | `run` |
 | `calendar.file`, or `calendar.online` with `calendar.address_file` | not set | `run` |
 | `mail.user`, `mail.password_file`, `mail.server`, `mail.port`, `mail.folder` | not set. The server is `imap.gmail.com`, port `993`, folder `INBOX` | `run` |
+| `whatsapp.file`, `whatsapp.share_with_ai` | not set, `false` | `run`. The second one says if chat text may go to an AI company: `setup` and `doctor` keep to it |
 | `open_brain.enabled` | `false` | `run` and `demo`. No adapter ships yet, so `true` shows "optional: unavailable" |
 
 Flags win over the file. `--private` only adds to the list, and listing your own folders does not open the built-in ones. A misspelled setting is an error, so a typing mistake cannot open a private folder. TOML needs Python 3.11 or newer; on 3.9 and 3.10, write the same settings as JSON in `config.json`.
 
 ## What is not built yet
 
-Google sign-in (OAuth), and the later dates of repeating meetings. WhatsApp comes last, read-only and off until you choose it. The [product requirements](docs/PRD.md) list the status of each part.
+Google sign-in (OAuth), and the later dates of repeating meetings. The [product requirements](docs/PRD.md) list the status of each part.
 
 ## Run the tests
 
 ```bash
 python3 -m unittest discover -s tests
+(cd readers/whatsapp && node --test)   # only for the WhatsApp reader; Node 22.18 or newer, nothing to install
 ```
 
 ## Also in this repo: the GTD engine and action broker
@@ -208,6 +211,7 @@ Set your inputs in `.env` (see `.env.example` for every option):
 - **[High-Level Design (HLD)](docs/HLD.md)** — Mermaid architecture diagram, decisions, and scaling boundaries.
 - **[Low-Level Design & Runbook (LLD)](docs/LLD.md)** — Module map, `.env` contract, and operational runbook.
 - **[Connect Gmail and Google Calendar](docs/GOOGLE-SETUP.md)** — App password, private calendar address, and what is not tested yet.
+- **[Connect WhatsApp](docs/WHATSAPP-SETUP.md)** — The risk to your account, what the reader sends, and where chats are kept.
 - **Instructions for your AI:** [Grok](docs/bots/grok.md), [Claude](docs/bots/claude.md), [Gemini](docs/bots/gemini.md), [ChatGPT](docs/bots/chatgpt.md) — What to paste so that it uses your notes.
 - **[2026 Research & Landscape Notes](docs/RESEARCH-2026.md)** — Ecosystem comparison, standards alignment, and modernization decisions.
 

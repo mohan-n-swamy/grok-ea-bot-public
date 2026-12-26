@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from . import file
 from .answer import readable, short_row
 from .route import FAILED, OFF, OK
-from .text import JOINERS, clean, cut, file_name, quote
+from .text import JOINERS, clean, cut, file_name, label, quote
 from .understand import AIMED_AT_AI
 from .vault import STATUS, Vault, VaultError
 
@@ -129,16 +129,16 @@ def _since(stamp: str, now: datetime) -> str:
 
 def source_health(name: str, entry: dict, now: datetime) -> tuple[bool, str]:
     """Is this source out of date, and its line. One that worked, but not today, is out of date too."""
-    state, last, label = entry["state"], entry["last_ok"], clean(name, 40).capitalize()
+    state, last, title = entry["state"], entry["last_ok"], label(clean(name, 40))
     if state == OFF:
-        return False, f"{label}: switched off"
+        return False, f"{title}: switched off"
     reason = f" ({clean(entry['last_error'], 120)})" if state == FAILED else ""
     if not last:
-        return True, f"{label}: not loaded yet{reason}"
+        return True, f"{title}: not loaded yet{reason}"
     since = _since(last, now)
     if state == OK and " on " not in since:
-        return False, f"{label}: loaded at {since}"
-    return True, f"{label}: not loaded since {since}{reason}"
+        return False, f"{title}: loaded at {since}"
+    return True, f"{title}: not loaded since {since}{reason}"
 
 
 def _health(vault: Vault, now: datetime) -> tuple[list[dict], list[str]]:

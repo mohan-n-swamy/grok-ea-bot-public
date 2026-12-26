@@ -9,6 +9,7 @@ capabilities:
   - "`turiya-assistant run` takes your folder of notes, calendar (`.ics` file or private link), IMAP mail and chat files through five steps, read-only and each with a time limit, and `turiya-assistant status` shows the health of each step and source. A broken source does not stop the others, and Open Brain is optional."
   - "`turiya-assistant boot` gives a bot a short briefing from the notes, `ask` looks things up and `capture` saves a thought, all offline. Short instructions for Grok, Claude, Gemini and ChatGPT are in `docs/bots/`."
   - "`turiya-assistant setup` asks at most seven questions, shows every file it will change, and writes only after a yes. It can add a background timer (systemd or launchd, off unless chosen). `turiya-assistant doctor` checks everything offline, and `turiya-assistant undo` takes setup back and keeps your notes."
+  - "Optional WhatsApp chats, off by default: an unofficial, read-only reader for Node.js (`readers/whatsapp/`) writes them to a local file, and `turiya_assistant/sources/whatsapp.py` reads it. The account could be restricted. Chat text for an AI company needs its own yes. See `docs/WHATSAPP-SETUP.md`."
   - "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates."
   - "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments."
   - "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`)."
@@ -40,7 +41,7 @@ quickstart:
 
 # Executive Assistant - Turiya version — Machine-Readable Agent Guide
 
-Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, a folder of notes, a calendar and an IMAP mailbox, all read-only, and answers offline. It has not been tested against a live Google account. It sends nothing.
+Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, a folder of notes, a calendar, an IMAP mailbox and, only if you choose it, WhatsApp chats, all read-only, and answers offline. It has not been tested against a live Google or WhatsApp account. It sends no mail or chat message.
 
 The repo also holds an older, separate engine: a fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
 
@@ -54,7 +55,8 @@ Key modules and entry points in this repository:
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `door.py` holds `boot` and `capture`; `vault.py` is the only module that opens notes
   - `turiya_assistant/guide.py`, `edit.py`, `own.py`, `timers.py`, `doctor.py`: `setup` and `undo`, the change of a settings file, our files outside the notes, the background timer, and the checks
-  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, and `web.py` for the private calendar link
+  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
+  - `readers/whatsapp/`: The optional WhatsApp reader for Node.js. Read-only, and tested with `node --test`
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
   - `twin/email_adapter.py`: Read-only email normalization and thread grouping adapter
@@ -62,7 +64,7 @@ Key modules and entry points in this repository:
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo, route, sources, filing and door, setup and undo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources, filing and door, setup and undo, WhatsApp, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 </architecture_map>
 
 <inputs_and_configuration>
@@ -82,6 +84,7 @@ When a human asks an AI coding agent to deploy or adapt `grok-ea-bot-public` int
 - High-Level Architecture: `docs/HLD.md`
 - Low-Level Interfaces & Runbook: `docs/LLD.md`
 - Connect Gmail and Google Calendar: `docs/GOOGLE-SETUP.md`
+- Connect WhatsApp, and its risks: `docs/WHATSAPP-SETUP.md`
 - Instructions for each bot: `docs/bots/grok.md`, `docs/bots/claude.md`, `docs/bots/gemini.md`, `docs/bots/chatgpt.md`
 - Coding Agent Rules: `AGENTS.md`
 </reference_docs>

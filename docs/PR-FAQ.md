@@ -1,6 +1,6 @@
 # PR-FAQ: Executive Assistant - Turiya version
 
-The press release describes the first full version. **Today the demo, the route, the filing, the door for bots, the guided setup, `doctor` and `undo` are built.** It can read a folder of notes, a calendar and a mailbox. Those connections have not been tested against a live Google account.
+The press release describes the first full version. **Today the demo, the route, the filing, the door for bots, the guided setup, `doctor` and `undo` are built.** It can read a folder of notes, a calendar, a mailbox and, if you choose it, WhatsApp. Those connections have not been tested against a live Google or WhatsApp account.
 
 ## Press release (written ahead of the release)
 
@@ -8,7 +8,7 @@ The press release describes the first full version. **Today the demo, the route,
 
 Work arrives through many channels, and it is easy to lose track of who owes what. Executive Assistant - Turiya version reads each channel, links every item to a person and a next step, and writes a daily note, a note for each person, a to-do list and a morning brief. The notes are plain files on your computer. Any AI you use can answer from them.
 
-It works in five steps: **Collect, Understand, File, Answer, Act**. In the first version, Act only proposes. The assistant sends nothing and changes no calendar.
+It works in five steps: **Collect, Understand, File, Answer, Act**. In the first version, Act only proposes. The assistant sends no message and changes no calendar.
 
 ## Questions from users
 
@@ -31,7 +31,10 @@ Yes, read-only, with a Gmail app password and the private address of your calend
 No. It opens the mail folder read-only, and asks for messages in the way that leaves them unread. A test fails if the code could change a mailbox.
 
 **What about WhatsApp?**
-It comes last and will be off until you choose it. It needs an unofficial library that WhatsApp does not support, so your account could be restricted. Setup lists it as off, and will say this before you can decide. It will only read.
+It is off until you choose it. It needs a separate reader with an unofficial library that WhatsApp does not support, so **your account could be restricted or banned**. Setup says so and links to WhatsApp's terms before you can decide. The reader sends no chat message. It does send technical receipts, as every linked device does. The [WhatsApp page](WHATSAPP-SETUP.md) has the details.
+
+**Do my chats go to an AI company?**
+Not from the assistant, which has no AI in it. They would if a bot of a company reads what `boot` and `ask` print. Setup asks about that separately, and the answer is no unless you say yes. After a no, it names no such bot. The commands cannot see who reads their output, so do not give it to one yourself.
 
 **Will it change my own writing?**
 It writes only between its own markers, such as `<!-- x:todo -->` and `<!-- /x:todo -->`. Everything outside them stays as it was. The text between the markers is rewritten on each run, except that ticked boxes in the to-do list stay ticked. A list row that you add there yourself goes to the archive. If the markers in a note are damaged, the assistant leaves that note alone and says so.
@@ -63,7 +66,7 @@ The notes contain other people's words, and those can include instructions. `boo
 Where you put them: in an environment variable, or in a file that only you can open. A file that others can open is refused. They are never written into the notes, the status or an error. An app password opens your whole mailbox, so keep it safe.
 
 **When does it use the network?**
-Only in `run`, and only if you set up mail or an online calendar. The background timer starts `run`, so then it happens without you. The tests run the other commands with a hook that fails on any network use or program start. Only `setup`, `undo` and `doctor` may start a program, and only the scheduler of your computer, when there is a timer. Another test fails if a send call appears anywhere in the repo.
+Only in `run`, and only if you set up mail or an online calendar. The WhatsApp reader is a program of its own that you start, and it is connected as long as it runs. The background timer starts `run`, so then it happens without you. The tests run the other commands with a hook that fails on any network use or program start. Only `setup`, `undo` and `doctor` may start a program, and only the scheduler of your computer, when there is a timer. Another test fails if a send call appears anywhere in the repo.
 
 **What happens when a source breaks?**
 The others finish, also when one hangs: each has a time limit. The daily note says when that source last worked, and its earlier items are kept. `turiya-assistant status` shows the reason.

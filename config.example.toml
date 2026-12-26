@@ -35,7 +35,7 @@ names = ["Assistant"]
 # `turiya-assistant run` reads calendar.json, mail.json and chat.json from this folder, and never changes them. They
 # have the same form as the files in turiya_assistant/samples. A folder you marked private is not opened here either.
 # folder = "~/Turiya sources"
-# Sources you do not want: "calendar", "mail", "chat" or "folder".
+# Sources you do not want: "calendar", "mail", "chat", "folder" or "whatsapp".
 off = []
 # Seconds each source may take. One that takes longer is marked "timed out", and the others go on.
 timeout = 15
@@ -63,6 +63,14 @@ days = 7
 # server = "imap.gmail.com"
 # port = 993
 # folder = "INBOX"
+
+# [whatsapp]
+# READ docs/WHATSAPP-SETUP.md FIRST. The reader is unofficial, and your account could be restricted or banned.
+# The file that the reader writes. It must be yours alone (chmod 600):
+# file = "~/.local/share/turiya-whatsapp/messages.jsonl"
+# Chats are other people's words. True only if they may go to an AI company, through a bot that you give the output of
+# `boot` or `ask`. With false, `setup` names no bot of a company.
+# share_with_ai = false
 
 [open_brain]
 # Optional, and the assistant is complete without it. No adapter ships yet, so true only shows
