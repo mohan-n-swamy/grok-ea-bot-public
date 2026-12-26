@@ -1,4 +1,4 @@
-"""The real sources: a folder of notes, a calendar and a mailbox. Each one only reads.
+"""The real sources: a folder of notes, a calendar, a mailbox and WhatsApp chats. Each one only reads.
 
 Only `web.py` and `imap.py` here use the network, and only when the settings ask for it.
 """
@@ -9,17 +9,17 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from ..collect import FOLDER, Source, SourceError, file_sources
+from ..collect import FOLDER, WHATSAPP, Source, SourceError, file_sources
 from ..settings import Settings
 from ..vault import Vault, VaultError, load_secret
-from . import folder, ics, imap, web
+from . import folder, ics, imap, web, whatsapp
 
 ADDRESS_VARIABLE, PASSWORD_VARIABLE = "TURIYA_CALENDAR_ADDRESS", "TURIYA_IMAP_PASSWORD"
 
 
 def configured(settings: Settings) -> bool:
     return bool(settings.sources or settings.folders or settings.calendar_file or settings.calendar_online
-                or settings.mail)
+                or settings.mail or settings.whatsapp)
 
 
 def _secret(variable: str, file: Path | None, private: tuple[str, ...], what: str) -> str:
@@ -63,6 +63,10 @@ def build(settings: Settings, inbox: Vault | None, now: datetime) -> list[Source
         found[FOLDER] = lambda: folder.records(settings.folders, settings.private, settings.zone, settings.owner, now,
                                                settings.days)
         names.append(FOLDER)
+    if settings.whatsapp:
+        found[WHATSAPP] = lambda: whatsapp.records(settings.whatsapp, settings.private, settings.zone, settings.owner, now,
+                                                   settings.days)
+        names.append(WHATSAPP)
 
     def plain(read: Callable[[], list]) -> Callable[[], list]:
         def run() -> list:

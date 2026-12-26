@@ -343,12 +343,6 @@ class Setup(Case):
                 self.setup_(vault=self.home / bad)
         self.assertFalse(self.folder.exists())
 
-    def test_whatsapp_cannot_be_switched_on(self):
-        self.config()
-        self.setup_(["", "whatsapp", "folder, WhatsApp", "none", "", "", "", "y"])
-        self.assertEqual(self.out.count("WhatsApp comes in a later build"), 2)
-        self.assertNotIn("whatsapp", self.path.read_text(encoding="utf-8").casefold())
-
     def test_an_answer_that_cannot_be_used_is_asked_again(self):
         self.config()
         self.setup_(["relative", "", "folder", "~/nowhere", "~/src", "a/b", "", "robot", "", "7am", "24:00", "07:30", "", "y"])

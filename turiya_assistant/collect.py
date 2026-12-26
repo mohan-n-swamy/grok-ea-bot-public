@@ -20,6 +20,7 @@ from .vault import VaultError
 
 SOURCES = ("calendar", "mail", "chat")
 FOLDER = "folder"  # a source too, but only there when the settings name a folder of notes
+WHATSAPP = "whatsapp"  # the same: only there when the settings name the file that its reader writes
 TIMEOUT = 15       # seconds each source may take
 TIMED_OUT = "timed out"
 

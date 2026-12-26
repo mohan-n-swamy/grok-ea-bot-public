@@ -22,6 +22,32 @@ jobs:
       # test_assistant_demo holds the guard that fails if a send call appears anywhere in the repo.
       - run: python -m unittest discover -s tests -v
 
+  # The WhatsApp reader is optional. Its tests use a stand-in for the library, so nothing is installed and nothing connects.
+  whatsapp-reader:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [20, 22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: It can only read, and its library is pinned
+        run: python tests/whatsapp_guard.py
+      - name: The same in plain shell, so that a fault in the check above cannot hide a send call
+        run: |
+          if grep -rnE 'sendMessage[[:space:]]*[(]' --exclude-dir=node_modules turiya_assistant readers bin; then exit 1; fi
+          if find . -path ./.git -prune -o -name 'outbox*.*js' -print | grep .; then exit 1; fi
+          grep -qxF '    "@whiskeysockets/baileys": "7.0.0-rc14",' readers/whatsapp/package.json
+      - run: node --test
+        working-directory: readers/whatsapp
+
   oldest-python:
     runs-on: ubuntu-latest
     container: python:3.9-slim  # the runner image no longer offers 3.9

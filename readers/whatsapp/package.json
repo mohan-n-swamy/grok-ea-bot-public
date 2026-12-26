@@ -1,0 +1,20 @@
+{
+  "name": "turiya-whatsapp-reader",
+  "version": "1.0.0",
+  "description": "Optional, read-only WhatsApp reader for turiya-assistant. Writes chats to one local file and sends no chat message. Unofficial: read docs/WHATSAPP-SETUP.md first.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "src/sync.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node --max-old-space-size=512 src/sync.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "qrcode-terminal": "0.12.0"
+  }
+}

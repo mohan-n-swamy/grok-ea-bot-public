@@ -17,13 +17,16 @@ from pathlib import Path
 
 from . import doctor, door, edit, own, settings, sources, timers
 from .clock import system_zone
-from .settings import HOUR, Settings, SettingsError
+from .collect import SourceError
+from .settings import BOTS, HOUR, Settings, SettingsError
+from .sources import whatsapp
 from .text import clean, fold, safe_address
 from .timers import Machine
 from .vault import Vault, VaultError, private_names
 
-KINDS = ("folder", "calendar", "mail")
-BOTS = {"grok": ("Grok", "xAI"), "claude": ("Claude", "Anthropic"), "gemini": ("Gemini", "Google"), "chatgpt": ("ChatGPT", "OpenAI")}
+KINDS = ("folder", "calendar", "mail", "whatsapp")
+CHATS = "~/.local/share/turiya-whatsapp/messages.jsonl"  # where the reader writes, unless told otherwise
+TERMS = "https://www.whatsapp.com/legal/terms-of-service"
 GUIDES = Path(__file__).resolve().parents[1] / "docs"
 NEW_NOTES = "~/Notes"
 OBSIDIAN = (".config/obsidian/obsidian.json", "Library/Application Support/obsidian/obsidian.json",  # its own list of folders
@@ -46,9 +49,15 @@ class Choices:
     address_file: str = ""
     mail_user: str = ""
     password_file: str = ""
+    whatsapp: str = ""                                 # the chat file, also if it was set before and is off now
+    share: bool = False                                # may chat text go to an AI company?
     reader: str = "none"
     bot: str = "none"
     background: bool = False
+
+    @property
+    def chats_stay_here(self) -> bool:
+        return bool(self.whatsapp) and not self.share
 
 
 @dataclass
@@ -131,14 +140,18 @@ def _account_name() -> str:
         return ""
 
 
+def _set_up(now: Settings) -> dict:
+    return {"folder": now.folders, "calendar": now.calendar_file or now.calendar_online, "mail": now.mail, "whatsapp": now.whatsapp}
+
+
 def recommend(found: Found, vault: Path | None = None, private: tuple[str, ...] = ()) -> Choices:
     raw, now = found.raw, found.now
 
     def said(table: str, key: str, default=""):
         return raw.get(table, {}).get(key, default)
 
-    known = [key for key, (name, _) in BOTS.items() if fold(name) in map(fold, now.bots)]
-    set_up = {"folder": now.folders, "calendar": now.calendar_file or now.calendar_online, "mail": now.mail}
+    known = [key for key, (name, _) in BOTS.items() if fold(name) in map(fold, now.bots) and not now.chats_stay_here]
+    set_up = _set_up(now)
     here = settings.FOLDER
     return Choices(
         notes=(str(vault) if str(vault).startswith("~") else str(vault.absolute())) if vault else
@@ -150,6 +163,7 @@ def recommend(found: Found, vault: Path | None = None, private: tuple[str, ...] 
         calendar="online" if now.calendar_online else said("calendar", "file"),
         address_file=said("calendar", "address_file") if now.calendar_online else f"{here}/calendar-address",
         mail_user=said("mail", "user"), password_file=said("mail", "password_file") if now.mail else f"{here}/mail-password",
+        whatsapp=said("whatsapp", "file"), share=now.share_chats,
         reader="company" if known else "none", bot=known[0] if known else "none",
         background=bool(timers.ours(found.timer, found.path)))
 
@@ -186,8 +200,6 @@ def _names(answer: str) -> list[str]:
 
 def _kinds(answer: str) -> tuple[str, ...]:
     chosen = {fold(name.strip()) for name in answer.split(",") if name.strip()} - {"none"}
-    if "whatsapp" in chosen:
-        raise VaultError("WhatsApp comes in a later build. It is off, and setup cannot switch it on.")
     if chosen - set(KINDS):
         raise VaultError(f"Choose from {', '.join(KINDS)}, with commas between them, or none.")
     return tuple(name for name in KINDS if name in chosen)
@@ -240,6 +252,21 @@ def _calendar(answer: str, private: tuple[str, ...]) -> str:
     return answer
 
 
+def _chat_file(answer: str, private: tuple[str, ...], machine: Machine) -> str:
+    """The file, or nothing for none."""
+    if fold(answer) == "none":
+        return ""
+    path = _full(answer)
+    if ".." not in path.parts:  # else no_links() says so. A private folder is refused before the disk is touched
+        Vault(path.parent, private, "chat")._path(path.name)
+    own.no_links(path, machine.home)
+    try:
+        whatsapp.check(path, private, system_zone()[1])
+    except SourceError as err:
+        raise VaultError(f"{err}. Give the file that the reader writes, or none.") from None
+    return answer
+
+
 # Step 2, Ask
 
 class Terminal:
@@ -275,7 +302,7 @@ def ask_all(term: Terminal, c: Choices, found: Found, machine: Machine) -> Choic
              "  folder    a folder of .md and .txt notes\n"
              "  calendar  an .ics file, or your calendar's private web address\n"
              "  mail      Gmail with an app password, or another mailbox over IMAP\n"
-             "  WhatsApp is off. It comes in a later build.")
+             "  whatsapp  your chats, through an unofficial reader that you start yourself. Off, and your account is at risk")
     c.sources = term.question("  Sources, with commas between them, or none", ", ".join(c.sources) or "none", _kinds)
     if "folder" in c.sources:
         hint = " (it takes the place of the one in brackets; none forgets them all)" if c.folders else ""
@@ -294,6 +321,7 @@ def ask_all(term: Terminal, c: Choices, found: Found, machine: Machine) -> Choic
         c.mail_user = term.question("  Mail address to sign in with", c.mail_user, _address)
         c.password_file = term.question("  File that holds the app password. Not the password itself",
                                         c.password_file or f"{settings.FOLDER}/mail-password", _file)
+    _ask_whatsapp(term, c, private, machine)
     if c.sources and not found.now.owner:
         c.owner = term.question("  Your name, to tell your messages from other people's", c.owner, _text)
     if ("mail" in c.sources or "calendar" in c.sources) and not c.email:
@@ -307,9 +335,13 @@ def ask_all(term: Terminal, c: Choices, found: Found, machine: Machine) -> Choic
              "  turiya-assistant has no AI in it and sends no text to any company. Only a bot that you give the output of\n"
              "  `boot` and `ask` sees it, and that holds words from your mail and chats.\n"
              "  none     no AI\n"
-             "  local    an AI that runs on this computer\n"
-             "  company  a bot of a company. Question 6 names the company and asks again")
-    c.reader = term.question("  none, local or company", c.reader, _one_of("none", "local", "company"))
+             "  local    an AI that runs on this computer\n" +
+             ("  A bot of a company is not offered, because your WhatsApp chats may not go to one." if c.chats_stay_here else
+              "  company  a bot of a company. Question 6 names the company and asks again"))
+    if c.chats_stay_here:
+        c.reader = term.question("  none or local", "none" if c.reader == "company" else c.reader, _one_of("none", "local"))
+    else:
+        c.reader = term.question("  none, local or company", c.reader, _one_of("none", "local", "company"))
 
     zone = system_zone()[0]
     term.say(f"\n5 of 7. When do you want the morning brief? This computer is in the time zone {zone}.")
@@ -345,6 +377,33 @@ def ask_all(term: Terminal, c: Choices, found: Found, machine: Machine) -> Choic
     return c
 
 
+def _ask_whatsapp(term: Terminal, c: Choices, private: tuple[str, ...], machine: Machine) -> None:
+    """Two questions of their own, both with "n" as the recommended answer: the risk, and chat text for an AI company."""
+    if "whatsapp" in c.sources:
+        term.say("\n  WhatsApp, before you decide:\n"
+                 "  - The reader uses an unofficial library (@whiskeysockets/baileys 7.0.0-rc14). WhatsApp does not support it.\n"
+                 "    Your account could be restricted or banned.\n"
+                 f"  - Read WhatsApp's terms first: {TERMS}\n"
+                 "  - The reader sends no chat message. It does send technical receipts, as every linked device does. One kind is added\n"
+                 "    by us (status-ack.js), because without it WhatsApp holds back your incoming messages.\n"
+                 "  - Chats are kept in a file on this computer that only you can open, and are copied into your notes.\n"
+                 f"  How to start the reader, and what it does: {GUIDES / 'WHATSAPP-SETUP.md'}")
+        chosen = term.question("  Use WhatsApp and take this risk? y or n", "n", _yes)
+        file = term.question("  The chat file that the reader writes, or none to leave WhatsApp off", c.whatsapp or CHATS,
+                             lambda a: _chat_file(a, private, machine)) if chosen else ""
+        if file:
+            c.whatsapp = file
+        else:
+            c.sources = tuple(name for name in c.sources if name != "whatsapp")
+            term.say("  WhatsApp stays off.")
+    if c.whatsapp:  # also if it is off now: the notes can still hold chats from before
+        term.say("\n  Chats are other people's words, and `boot` and `ask` print them from your notes.")
+        c.share = term.question("  May a bot you run with `boot` or `ask` send WhatsApp chat text to an AI company? y or n", "n", _yes)
+        if not c.share:
+            term.say("  Then setup names no bot of a company. The commands cannot see who reads their output, so do not give it to\n"
+                     "  one yourself.")
+
+
 def _read_folder(answer: str, private: tuple[str, ...]) -> str:
     """The folder, or nothing for none."""
     if fold(answer) == "none":
@@ -361,6 +420,9 @@ def _checked_private(answer: str, c: Choices, private: tuple[str, ...], machine:
     _notes_folder(c.notes, whole, machine)
     for one in c.folders if "folder" in c.sources else ():
         Vault(_full(one), whole, "sources")
+    if "whatsapp" in c.sources:
+        path = _full(c.whatsapp)
+        Vault(path.parent, whole, "chat")._path(path.name)
     return names
 
 
@@ -391,7 +453,7 @@ def changes(c: Choices, found: Found) -> edit.Changes:
         out["owner", "name"] = c.owner
         if c.email:
             out["owner", "email"] = c.email
-    set_up = {"folder": now.folders, "calendar": now.calendar_file or now.calendar_online, "mail": now.mail}
+    set_up = _set_up(now)
     off = [*(name for name in now.off if name not in c.sources),
            *(name for name in KINDS if set_up[name] and name not in c.sources and name not in now.off)]
     if set(off) != set(now.off):
@@ -406,10 +468,11 @@ def changes(c: Choices, found: Found) -> edit.Changes:
             out["calendar", "online"] = None
     if "mail" in c.sources:
         out.update({("mail", "user"): c.mail_user, ("mail", "password_file"): c.password_file or None})
+    if c.whatsapp:
+        out.update({("whatsapp", "file"): c.whatsapp, ("whatsapp", "share_with_ai"): c.share})
     bots = list(now.bots)
-    if c.reader == "none":  # no AI may read, so none of the company bots stays named. Names of your own do
-        company = {fold(name) for name, _ in BOTS.values()}
-        bots = [name for name in bots if fold(name) not in company]
+    if c.reader == "none" or c.chats_stay_here:  # then none of the company bots stays named. Names of your own do
+        bots = [name for name in bots if name not in now.company_bots]
     elif c.bot != "none" and fold(BOTS[c.bot][0]) not in map(fold, bots):
         bots.append(BOTS[c.bot][0])
     if bots != list(now.bots):
@@ -648,6 +711,10 @@ def _finish(term: Terminal, plan: Plan, c: Choices, found: Found, machine: Machi
         term.say(f"  Background   off. For a brief at {chosen.brief}, run `turiya-assistant run{flag}` then")
     if "mail" in c.sources or ("calendar" in c.sources and c.calendar == "online"):
         term.say(f"  Secrets      never in the settings. How to make each file: {GUIDES / 'GOOGLE-SETUP.md'}")
+    if chosen.whatsapp and "whatsapp" not in chosen.off:
+        term.say(f"  WhatsApp     read from {chosen.whatsapp}. The reader is yours to start and stop: {GUIDES / 'WHATSAPP-SETUP.md'}")
+    if chosen.chats_stay_here:
+        term.say("  Chats        may not go to an AI company, so give what `boot` and `ask` print only to an AI on this computer")
     if c.bot != "none":
         term.say(f"  Your bot     copy the text from {GUIDES / 'bots' / f'{c.bot}.md'}")
     elif c.reader == "local":
@@ -733,5 +800,6 @@ def undo(term: Terminal, given: Path | None, machine: Machine, yes: bool = False
         own.take_away(own.backup_path(path), home)
     if record:  # last, so that undo can be run again after a crash
         own.take_away(own.record_path(path), home)
-    term.say("Done. Your notes are as they were. Files with a password or address that you made yourself are still there.")
+    term.say("Done. Your notes are as they were. Files with a password or address that you made yourself are "
+             "still there, and so are WhatsApp chats and the sign-in of its reader.")
     return 0

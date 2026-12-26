@@ -13,8 +13,8 @@ from datetime import tzinfo
 from pathlib import Path
 
 from .clock import named_zone, system_zone
-from .collect import FOLDER as NOTES_FOLDER, SOURCES, TIMEOUT, Person
-from .text import safe_address
+from .collect import FOLDER as NOTES_FOLDER, SOURCES, TIMEOUT, WHATSAPP, Person
+from .text import fold, safe_address
 from .vault import DEFAULT_PRIVATE, VaultError, private_names
 
 try:
@@ -28,7 +28,9 @@ KNOWN = {"owner": {"name", "email"}, "notes": {"folder", "private", "include_def
          "time": {"zone", "work_start", "work_end", "brief"}, "bots": {"names"}, "sources": {"folder", "off", "timeout", "days"},
          "folder": {"paths"}, "calendar": {"file", "online", "address_file"},
          "mail": {"user", "server", "port", "folder", "password_file"},
-         "open_brain": {"enabled"}}
+         "whatsapp": {"file", "share_with_ai"}, "open_brain": {"enabled"}}
+# The bots of a company, by the name that setup writes: what they are called, and who gets the text they read.
+BOTS = {"grok": ("Grok", "xAI"), "claude": ("Claude", "Anthropic"), "gemini": ("Gemini", "Google"), "chatgpt": ("ChatGPT", "OpenAI")}
 SERVER = re.compile(r"[A-Za-z0-9.-]+")
 PRINTABLE = re.compile(r"[ -~]+")
 BRIEF = "07:00"  # when the timer makes sure of a morning brief, if time.brief is not set
@@ -72,6 +74,18 @@ class Settings:
     mail: Mailbox | None = None
     open_brain: bool = False
     brief: str = ""                 # when the morning brief is wanted. `setup` puts it into the background timer
+    whatsapp: Path | None = None    # the file that the WhatsApp reader writes
+    share_chats: bool = False       # may WhatsApp text go to an AI company? Only the person can say so
+
+    @property
+    def chats_stay_here(self) -> bool:
+        """The notes hold WhatsApp text, or held it before it was switched off, and it may not go to a company."""
+        return self.whatsapp is not None and not self.share_chats
+
+    @property
+    def company_bots(self) -> tuple[str, ...]:
+        """The named bots that belong to a company."""
+        return tuple(name for name in self.bots if fold(name) in {fold(bot) for bot, _ in BOTS.values()})
 
 
 def _there(path: Path) -> bool:
@@ -201,8 +215,8 @@ def _build(raw: dict, source: Path | None) -> Settings:
 
     off = names("sources", "off", ())
     for name in off:
-        if name not in (*SOURCES, NOTES_FOLDER):
-            raise SettingsError(f"sources.off: there is no source called {name}. The sources are {', '.join((*SOURCES, NOTES_FOLDER))}.")
+        if name not in (known := (*SOURCES, NOTES_FOLDER, WHATSAPP)):
+            raise SettingsError(f"sources.off: there is no source called {name}. The sources are {', '.join(known)}.")
 
     calendar_file, online = place("calendar", "file"), switch("calendar", "online", False)
     if calendar_file and online:
@@ -224,12 +238,16 @@ def _build(raw: dict, source: Path | None) -> Settings:
     if (mail or calendar_file or online) and not email:
         raise SettingsError("mail and calendar need owner.email, to tell your messages from other people's")
 
+    whatsapp, share = place("whatsapp", "file"), switch("whatsapp", "share_with_ai", False)
+    if raw.get("whatsapp") and not whatsapp:
+        raise SettingsError("whatsapp.file is not set")
+
     return Settings(zone, zone_name, zone_found, source, Person(owner, email) if owner else None, place("notes"),
                     private, start, end, names("bots", "names", ()), place("sources"), off,
                     number("sources", "timeout", TIMEOUT, 600), number("sources", "days", 7, 90),
                     tuple(full_path(value, "folder.paths") for value in names("folder", "paths", ())),
                     calendar_file, online, address_file, mail,
-                    switch("open_brain", "enabled", False), brief)
+                    switch("open_brain", "enabled", False), brief, whatsapp, share)
 
 
 def build(raw: dict, path: Path) -> Settings:

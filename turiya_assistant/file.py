@@ -10,7 +10,7 @@ from datetime import date, datetime
 
 from .act import Proposal
 from .collect import FOLDER, Item, Loaded
-from .text import md, quote, safe_link
+from .text import label, md, quote, safe_link
 from .understand import Picture, Task
 from .vault import ARCHIVE
 
@@ -166,7 +166,7 @@ def _meeting(item: Item, picture: Picture, outside: frozenset[Item]) -> str:
 
 def daily_note(loaded: list[Loaded], picture: Picture, now: datetime, outside: frozenset[Item]) -> dict[str, str]:
     """`outside` holds the meetings that are outside the working hours."""
-    health = [f"- {one.source.capitalize()}: {_health(one, now)}" for one in loaded]
+    health = [f"- {label(one.source)}: {_health(one, now)}" for one in loaded]
     blocks = {"day": f"# {day(now.date())}\n\n" + section("Sources", health, "")}
     for one in loaded:
         today = [i for i in one.items if i.time.date() == now.date()]
@@ -174,7 +174,7 @@ def daily_note(loaded: list[Loaded], picture: Picture, now: datetime, outside: f
                  _note(i, picture) if one.source == FOLDER else _message(i, picture) for i in today]
         empty = ("Nothing to show, because this is switched off." if one.off else
                  "Nothing to show, because this did not load." if one.error else "Nothing today.")
-        blocks[one.source] = section(one.source.capitalize(), lines, empty)
+        blocks[one.source] = section(label(one.source), lines, empty)
     return blocks
 
 
@@ -219,7 +219,7 @@ def morning_brief(loaded: list[Loaded], picture: Picture, open_: list[Task], pro
              section(WAITING, waiting, "Nothing."),
              section("Suggested actions", ["Nothing has been sent or changed. These are only ideas.", "", *ideas]
                      if ideas else [], "None.")]
-    broken = [f"- {one.source.capitalize()}: {not_loaded(one, now)}" for one in loaded if one.error]
+    broken = [f"- {label(one.source)}: {not_loaded(one, now)}" for one in loaded if one.error]
     if broken:
         parts.append(section("Missing today", broken, ""))
     return {"brief": "\n\n".join(parts)}

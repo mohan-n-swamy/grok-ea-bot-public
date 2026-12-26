@@ -875,7 +875,7 @@ class SourceSettings(RouteCase):
 
 class Corpus(unittest.TestCase):
     FILES = ("AI-README.md", ".env.example", "AGENTS.md", "docs/PRD.md", "docs/PR-FAQ.md", "docs/HLD.md", "docs/LLD.md",
-             "docs/GOOGLE-SETUP.md", "docs/RESEARCH-2026.md")
+             "docs/GOOGLE-SETUP.md", "docs/WHATSAPP-SETUP.md", "docs/RESEARCH-2026.md")
 
     def test_llms_full_holds_every_file_word_for_word(self):
         parts = re.split(r"(?m)^## File: `([^`]+)` — .*\n", (ROOT / "llms-full.txt").read_text(encoding="utf-8"))

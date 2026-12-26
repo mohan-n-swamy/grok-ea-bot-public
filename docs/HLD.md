@@ -6,7 +6,8 @@ A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) 
 
 ```mermaid
 flowchart LR
-    S["Sources: calendar, mail, chat, folder of notes"] -->|read-only| C[Collect] --> U[Understand] --> F[File] --> Q[Answer] --> A["Act: propose only"]
+    W["WhatsApp reader (Node.js), only if chosen"] -->|messages.jsonl| S
+    S["Sources: calendar, mail, chat, folder of notes, WhatsApp"] -->|read-only| C[Collect] --> U[Understand] --> F[File] --> Q[Answer] --> A["Act: propose only"]
     F --> N["Notes folder (Markdown)"]
     A -->|morning brief| N
     N --> K["Door: boot, ask"] --> B["Any AI"]
@@ -60,6 +61,14 @@ flowchart LR
 | The timer names the Python that ran setup | A scheduler has a short `PATH`, and may find a Python that cannot read TOML |
 | Only `timers.py` starts a program, from a fixed list of commands and without a shell | A test compares the list, so nothing else can be started |
 | The background is off unless chosen | It reads and writes without asking, so the person must know |
+| WhatsApp is read by a program of its own, and a file is all that connects the two | The unofficial library and the many packages it needs stay out of the assistant, which needs only Python. If the reader breaks, one source is old and the rest goes on |
+| The reader has no code to send with, and a check holds a list of what it may use | WhatsApp has no read-only sign-in, so the limit must be in our code |
+| The reader never has a message to give when WhatsApp asks for one again | Sending again is sending |
+| The reader answers `<status>` with a receipt | Without it WhatsApp holds back the chat messages. It is the only thing we add to what the library sends |
+| Phone numbers become codes made with a key that stays in that folder | A number is not needed to tell people apart, and must not get into the notes |
+| The library's log and the console are switched off in the reader | They print addresses and keys. The reader logs only its own fixed sentences and error codes |
+| The reader stops if it cannot write | WhatsApp counts a message as delivered, so going on would lose it |
+| If messages may go to an AI company is a setting of its own | Chats are other people's words. The commands cannot know who reads them, so setup keeps the bots of companies away |
 | `run` holds a lock | The timer and the person may start it at the same moment, and two at once could lose a row of the archive |
 | `doctor` uses no network | It can be run at any time. It checks the form of an address and the file of a password, and tries neither |
 
