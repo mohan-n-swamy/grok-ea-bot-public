@@ -35,7 +35,7 @@ python3 tests/whatsapp_guard.py         # the WhatsApp reader can only read, and
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `door.py` holds `boot` and `capture`; `vault.py` is the only module that opens notes
   - `turiya_assistant/guide.py`: `setup` and `undo`. `edit.py` changes a settings file, `own.py` reads and writes our files outside the notes, `timers.py` makes and starts the background timer, and `doctor.py` checks it all
   - `docs/bots/`: What to paste into Grok, Claude, Gemini and ChatGPT. The text to copy is the same in all four
-  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
+  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py` with `repeat.py` for repeating events, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
   - `readers/whatsapp/`: The optional WhatsApp reader for Node.js: `sync.js`, `heartbeat.js`, `version.js` and `status-ack.js`. Off unless the person starts it
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator

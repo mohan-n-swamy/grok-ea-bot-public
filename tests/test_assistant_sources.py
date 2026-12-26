@@ -16,7 +16,7 @@ from test_assistant_route import ALEX, SECRET, RouteCase  # noqa: E402
 from turiya_assistant import cli, settings, sources  # noqa: E402
 from turiya_assistant.collect import Person, Source, SourceError, parse  # noqa: E402
 from turiya_assistant.settings import Mailbox  # noqa: E402
-from turiya_assistant.sources import folder, ics, imap, web  # noqa: E402
+from turiya_assistant.sources import folder, ics, imap, repeat, web  # noqa: E402
 from turiya_assistant.vault import VaultError, load_secret  # noqa: E402
 
 UTC = timezone.utc
@@ -487,6 +487,217 @@ class Calendar(RouteCase):
             r = self.cmd("run", "--config", self.config(**tables, calendar={"file": str(place)}))
             self.assertIn("in", re.search(r"calendar: not loaded.*private folder", r.stderr)[0])
             self.assertNeverTouched("p.ics")
+
+
+class Repeating(RouteCase):
+    """Each date is worked out by hand from a calendar, and not by the code under test."""
+
+    def read(self, *events, zone="Etc/UTC", now=NOW, days=7):
+        found = ics.records(calendar(*events), settings.named_zone(zone), OWNER, now, days)
+        self.assertEqual(len(parse("calendar", found)), len(found))     # no two dates share an ID
+        return sorted(found, key=lambda r: r["time"])
+
+    def times(self, lines, **kw):
+        return [r["time"][:16] for r in self.read(f"UID:u\nSUMMARY:S\n{lines}", **kw)]
+
+    def days(self, rule, start="20260302T100000Z", **kw):
+        """The dates as MM-DD, with the year in front if it is not 2026."""
+        kind = "DTSTART:" if "T" in start else "DTSTART;VALUE=DATE:"
+        return " ".join(t[:10].replace("2026-", "") for t in self.times(f"{kind}{start}\nRRULE:{rule}", **kw))
+
+    def test_every_day_and_every_few_days(self):
+        self.assertEqual(self.days("FREQ=DAILY"), "03-02 03-03 03-04 03-05 03-06 03-07 03-08 03-09")
+        self.assertEqual(self.days("FREQ=DAILY;INTERVAL=3", "20260221T100000Z"), "02-24 02-27 03-02 03-05 03-08")
+        self.assertEqual(self.days("FREQ=DAILY;BYDAY=SA,SU", "20260228T100000Z"), "02-28 03-01 03-07 03-08")
+        self.assertEqual(self.days("freq=daily;bymonth=3;", "20250301T100000Z")[:11], "03-01 03-02")
+
+    def test_every_second_week_depends_on_the_day_the_week_starts(self):
+        rule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR"
+        self.assertEqual(self.days(rule, days=16), "03-02 03-04 03-06 03-16 03-18")
+        # The example in RFC 5545: Tuesday and Sunday, from Tuesday 5 August 1997.
+        for start, expected in (("MO", "1997-08-05 1997-08-10 1997-08-19 1997-08-24"),
+                                ("SU", "1997-08-05 1997-08-17 1997-08-19 1997-08-31")):
+            self.assertEqual(self.days(f"FREQ=WEEKLY;INTERVAL=2;COUNT=4;BYDAY=TU,SU;WKST={start}", "19970805T090000Z",
+                                       now=datetime(1997, 8, 5), days=60), expected)
+
+    def test_a_weekday_of_the_month(self):
+        self.assertEqual(self.days("FREQ=MONTHLY;BYDAY=2TU", "20260113T100000Z", days=60), "01-13 02-10 03-10 04-14")
+        self.assertEqual(self.days("FREQ=MONTHLY;BYDAY=-1FR", "20260130T100000Z", days=60), "01-30 02-27 03-27 04-24")
+        self.assertEqual(self.days("FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13", "20260213T100000Z", days=60), "02-13 03-13")
+        self.assertEqual(self.days("FREQ=YEARLY;BYDAY=1MO;BYMONTH=3", "20200302T100000Z"), "03-02")
+        self.assertEqual(self.days("FREQ=YEARLY;BYDAY=9MO", "20250303T100000Z"), "03-02")
+
+    def test_a_day_that_a_month_does_not_have_is_skipped_and_does_not_drift(self):
+        for rule in ("FREQ=MONTHLY", "FREQ=MONTHLY;BYMONTHDAY=31"):
+            self.assertEqual(self.days(rule, "20260131T100000Z", days=90), "01-31 03-31 05-31")
+        self.assertEqual(self.days("FREQ=MONTHLY;BYMONTHDAY=-1", "20260131T100000Z", days=60), "01-31 02-28 03-31 04-30")
+        leap = dict(start="20240229", now=datetime(2024, 3, 1), days=90)
+        self.assertEqual(self.days("FREQ=YEARLY", **leap), "2024-02-29")
+        for year, expected in ((2025, ""), (2026, ""), (2028, "2028-02-29")):
+            self.assertEqual(self.days("FREQ=YEARLY", "20240229", now=datetime(year, 3, 1)), expected)
+
+    def test_count_includes_the_first_date_and_the_ones_left_out(self):
+        self.assertEqual(self.days("FREQ=DAILY;COUNT=3"), "03-02 03-03 03-04")
+        self.assertEqual(self.days("FREQ=DAILY;COUNT=1"), "03-02")
+        self.assertEqual(self.days("FREQ=WEEKLY;COUNT=5", "20260202T100000Z", days=30), "02-02 02-09 02-16 02-23 03-02")
+        self.assertEqual(self.times("DTSTART:20260302T100000Z\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE:20260303T100000Z"),
+                         ["2026-03-02T10:00", "2026-03-04T10:00"])
+
+    def test_until_is_included(self):
+        for until, expected in (("20260304T100000Z", "03-02 03-03 03-04"), ("20260304T095959Z", "03-02 03-03"),
+                                ("20260304", "03-02 03-03 03-04"), ("20260301", "03-02")):
+            with self.subTest(until=until):
+                self.assertEqual(self.days(f"FREQ=DAILY;UNTIL={until}"), expected)
+        self.assertEqual(self.days("FREQ=DAILY;UNTIL=20260304", "20260302"), "03-02 03-03 03-04")
+        self.assertEqual(len(self.days("FREQ=DAILY;UNTIL=99991231T235959Z").split()), 8)
+        # 14:00 in UTC is 9:00 in New York in winter. A time without a zone is in the zone of the event.
+        for until, last in (("20260304T140000Z", 4), ("20260304T135900Z", 3), ("20260304T090000", 4), ("20260304", 4)):
+            with self.subTest(until=until):
+                found = self.times(f"DTSTART;TZID=America/New_York:20260302T090000\nRRULE:FREQ=DAILY;UNTIL={until}")
+                self.assertEqual(found[-1], f"2026-03-0{last}T14:00")
+
+    def test_dates_that_are_taken_away(self):
+        series = "DTSTART;TZID=America/New_York:20260302T090000\nRRULE:FREQ=DAILY;COUNT=5\n"
+        every = {f"2026-03-0{n}T14:00" for n in range(2, 7)}
+        for line, gone in (("EXDATE:20260303T140000Z", {3}), ("EXDATE:20260303T140000Z,20260305T140000Z", {3, 5}),
+                           ("EXDATE;TZID=America/New_York:20260303T090000\nEXDATE;TZID=America/New_York:20260304T090000", {3, 4}),
+                           ("EXDATE;TZID=Asia/Tokyo:20260303T230000", {3}), ("EXDATE:20260303T090000", {3}),
+                           ("EXDATE:20260302T140000Z", {2}), ("EXDATE:20260303T150000Z", set()),
+                           ("EXDATE;VALUE=DATE:20260303", set()), ("EXDATE:rubbish,20260399T990000Z", set())):
+            with self.subTest(line=line):
+                self.assertEqual(set(self.times(series + line)), every - {f"2026-03-0{n}T14:00" for n in gone})
+        self.assertEqual(self.times("DTSTART;VALUE=DATE:20260302\nRRULE:FREQ=DAILY;COUNT=3\nEXDATE;VALUE=DATE:20260303"),
+                         ["2026-03-02T00:00", "2026-03-04T00:00"])
+
+    def test_dates_that_are_added(self):
+        one = "DTSTART:20260302T100000Z\nDTEND:20260302T103000Z\n"
+        found = self.read(f"UID:u\n{one}RDATE:20260304T150000Z,20260302T100000Z,20270101T100000Z\nRDATE:20260305T080000Z")
+        self.assertEqual([(r["time"], r["end"]) for r in found], [
+            ("2026-03-02T10:00:00", "2026-03-02T10:30:00"), ("2026-03-04T15:00:00", "2026-03-04T15:30:00"),
+            ("2026-03-05T08:00:00", "2026-03-05T08:30:00")])
+        self.assertEqual(self.times(f"{one}RRULE:FREQ=WEEKLY\nRDATE:20260304T100000Z\nEXDATE:20260304T100000Z"),
+                         ["2026-03-02T10:00", "2026-03-09T10:00"])
+
+    def test_one_date_that_was_moved_or_called_off(self):
+        series = "UID:s\nSUMMARY:Weekly\nDTSTART;TZID=America/New_York:20260223T090000\nRRULE:FREQ=WEEKLY"
+        plain = self.read(series)
+        moved = "UID:s\nSUMMARY:Moved\nRECURRENCE-ID{}\nDTSTART:20260303T160000Z"
+        for which in (":20260302T140000Z", ";TZID=America/New_York:20260302T090000"):
+            for events in ((series, moved.format(which)), (moved.format(which), series)):
+                found = self.read(*events)
+                self.assertEqual([(r["title"], r["time"][5:16]) for r in found],
+                                 [("Weekly", "02-23T14:00"), ("Moved", "03-03T16:00"), ("Weekly", "03-09T13:00")])
+                self.assertEqual([r["id"] for r in found], [r["id"] for r in plain])  # the same meeting, at another time
+        off = moved.format(":20260302T140000Z") + "\nSTATUS:CANCELLED"
+        self.assertEqual([r["time"][5:10] for r in self.read(series, off)], ["02-23", "03-09"])
+        other = moved.format(":20260302T140000Z").replace("UID:s", "UID:t")
+        self.assertEqual(len(self.read(series, other)), 4)              # of another series
+        self.assertEqual(len(self.read(series, moved.format(":rubbish"))), 4)
+
+    def test_a_date_moved_into_or_out_of_these_days(self):
+        series = "UID:s\nDTSTART:20260202T100000Z\nRRULE:FREQ=WEEKLY"
+        moved = "UID:s\nRECURRENCE-ID:{}T100000Z\nDTSTART:{}T100000Z"
+        for was, now, expected in (("20260406", "20260304", ["02-23", "03-02", "03-04", "03-09"]),
+                                   ("20260302", "20260406", ["02-23", "03-09"])):
+            self.assertEqual([r["time"][5:10] for r in self.read(series, moved.format(was, now))], expected)
+
+    def test_nine_o_clock_stays_nine_o_clock_when_summer_time_starts_and_ends(self):
+        event = "DTSTART;TZID=America/New_York:20250106T090000\nDTEND;TZID=America/New_York:20250106T093000\nRRULE:FREQ=DAILY"
+        for now, before, after in ((datetime(2026, 3, 8), "14", "13"), (datetime(2026, 11, 1), "13", "14")):
+            here = self.read(f"UID:u\n{event}", zone="America/New_York", now=now, days=2)
+            self.assertEqual({(r["time"][11:16], r["end"][11:16]) for r in here}, {("09:00", "09:30")})
+            self.assertEqual([t[11:13] for t in self.times(event, now=now, days=1)], [before, after, after])
+        self.assertEqual({t[11:16] for t in self.times("DTSTART:20250106T090000\nRRULE:FREQ=DAILY", zone="Europe/London",
+                                                       now=datetime(2026, 3, 29), days=2)}, {"09:00"})
+
+    def test_the_length_stays_the_same_on_every_date(self):
+        # In the night to 8 March 2026 the clock in New York skips an hour. DTEND gives an exact length, and P1D a day.
+        start = "UID:u\nDTSTART;TZID=America/New_York:20260306T230000\nRRULE:FREQ=DAILY;COUNT=3\n"
+        for line, ends in (("DTEND;TZID=America/New_York:20260307T070000", ["07T07:00", "08T08:00", "09T07:00"]),
+                           ("DURATION:PT8H", ["07T07:00", "08T08:00", "09T07:00"]),
+                           ("DURATION:P1D", ["07T23:00", "08T23:00", "09T23:00"]), ("DURATION:P1W", ["13T23:00", "14T23:00", "15T23:00"]),
+                           ("DURATION:P1DT1H30M", ["08T00:30", "09T00:30", "10T00:30"])):
+            with self.subTest(line=line):
+                self.assertEqual([r["end"][8:16] for r in self.read(start + line, zone="America/New_York")], ends)
+        for line in ("DURATION:P", "DURATION:PT", "DURATION:-PT1H", "DURATION:x", "SUMMARY:none"):
+            self.assertEqual({r["end"] for r in self.read(start + line)}, {None})
+
+    def test_whole_days_stay_whole_days_in_every_zone(self):
+        for zone in ("Asia/Tokyo", "America/New_York"):
+            found = self.read("UID:u\nDTSTART;VALUE=DATE:20260307\nDTEND;VALUE=DATE:20260308\nRRULE:FREQ=DAILY;COUNT=3", zone=zone)
+            self.assertEqual([(r["time"], r["end"], r["all_day"]) for r in found],
+                             [(f"2026-03-0{n}T00:00:00", None, True) for n in (7, 8, 9)])
+
+    def test_the_day_can_differ_between_the_zone_of_the_event_and_ours(self):
+        event = "DTSTART;TZID=America/Los_Angeles:20260105T200000\nRRULE:FREQ=WEEKLY;BYDAY=MO"
+        self.assertEqual(self.times(event, zone="Asia/Tokyo"), ["2026-02-24T13:00", "2026-03-03T13:00"])
+
+    def test_a_rule_that_cannot_be_read_keeps_the_first_date_and_says_so(self):
+        for rule in ("", "FREQ=HOURLY", "FREQ=MINUTELY", "FREQ=SECONDLY", "FREQ=SOMETIMES", "COUNT=3", "FREQ=DAILY;INTERVAL=0",
+                     "FREQ=DAILY;INTERVAL=-1", "FREQ=DAILY;INTERVAL=99999", "FREQ=DAILY;INTERVAL=1,2", "FREQ=DAILY;COUNT=0",
+                     "FREQ=DAILY;COUNT=x", "FREQ=DAILY;COUNT=1_0", "FREQ=DAILY;UNTIL=soon", "FREQ=DAILY;UNTIL=20261399",
+                     "FREQ=DAILY;FREQ=WEEKLY", "FREQ=DAILY;JUNK", "FREQ=WEEKLY;BYDAY=1MO", "FREQ=WEEKLY;BYDAY=XX",
+                     "FREQ=MONTHLY;BYDAY=0MO", "FREQ=WEEKLY;BYMONTHDAY=1", "FREQ=MONTHLY;BYMONTHDAY=0", "FREQ=MONTHLY;BYMONTHDAY=32",
+                     "FREQ=YEARLY;BYMONTH=13", "FREQ=YEARLY;BYYEARDAY=1", "FREQ=YEARLY;BYWEEKNO=9", "FREQ=DAILY;BYHOUR=9",
+                     "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", "FREQ=WEEKLY;WKST=XX", "FREQ=DAILY;BYDAY=" + "MO," * 400 + "MO"):
+            with self.subTest(rule=rule[:60]):
+                bad, good = self.read(f"UID:u\nSUMMARY:S\nDTSTART:20260302T100000Z\nRRULE:{rule}", REVIEW)
+                self.assertEqual((bad["time"], good["title"]), ("2026-03-02T10:00:00", "Budget review"))
+                self.assertIn("not all of its repeats can be read", bad["title"])
+        both = "UID:u\nDTSTART:20260302T100000Z\nRRULE:FREQ=HOURLY\nRRULE:FREQ=WEEKLY\nRRULE:FREQ=DAILY;COUNT=2"
+        self.assertEqual([r["time"][5:10] for r in self.read(both)], ["03-02", "03-03", "03-09"])
+        self.assertNotIn("repeats", self.read("UID:u\nDTSTART:20260302T100000Z\nRRULE:FREQ=DAILY")[0]["title"])
+
+    def test_a_series_that_began_long_ago_takes_little_work(self):
+        every = " ".join(f"{day:%m-%d}" for day in (datetime(2026, 2, 23) + timedelta(days=n) for n in range(15)))
+        budget = repeat.Budget()
+        found = repeat.dates("FREQ=DAILY", datetime(1970, 1, 1, 9), None, NOW.date(), NOW.date(), budget)
+        self.assertEqual((found, repeat.MAX_ALL_DAYS - budget.left), ([NOW.date()], 1))  # it looked at one day only
+        started = time.monotonic()
+        for rule in ("FREQ=DAILY", "FREQ=DAILY;INTERVAL=1;COUNT=99999999", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;COUNT=99999999"):
+            self.assertEqual(self.days(rule, "19700101T090000Z"), every)
+        self.assertEqual(self.days("FREQ=YEARLY;INTERVAL=9999", "19700101T090000Z"), "")
+        self.assertEqual(self.days("FREQ=DAILY", "00010101T000000Z"), every)
+        self.assertEqual(self.days("FREQ=WEEKLY;WKST=SU;INTERVAL=2", "00010101T000000Z"), "")
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_a_calendar_made_to_be_slow_has_an_end(self):
+        slow = [f"UID:{n}\nDTSTART:19000101T090000Z\nRRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30;COUNT=9" for n in range(300)]
+        with mock.patch.object(repeat, "MAX_DAYS", 1_000):
+            self.assertEqual(self.read(*slow, REVIEW)[0]["title"], "Budget review")
+        self.assertRaises(repeat.Unread, repeat.Budget(3).spend, 4)
+        started = time.monotonic()
+        self.assertEqual(len(self.read(*slow, REVIEW)), 1)
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_no_more_dates_than_the_limits_allow(self):
+        added = ",".join(f"20260302T{h:02}{m:02}00Z" for h in range(24) for m in range(60))
+        found = self.read(f"UID:u\nDTSTART:20260302T083000Z\nRDATE:{added}")
+        self.assertEqual((len(found), found[0]["time"][11:16], found[-1]["time"][11:16]), (ics.MAX_REPEATS, "06:50", "10:09"))
+        series = [f"UID:{n}\nDTSTART:20250101T083000Z\nRRULE:FREQ=DAILY" for n in range(30)]
+        with mock.patch.object(ics, "MAX_EVENTS", 30):
+            self.assertEqual({r["time"][:10] for r in self.read(*series)}, {"2026-03-02"})
+
+    def test_every_date_has_an_id_of_its_own_that_stays(self):
+        event = "UID:s\nSUMMARY:Stand-up\nDTSTART;TZID=Europe/London:20260105T090000\nRRULE:FREQ=DAILY"
+        ids = {r["time"][:10]: r["id"] for r in self.read(event, zone="Europe/London")}
+        self.assertEqual(len(set(ids.values())), 15)
+        for zone, now in (("Europe/London", NOW + timedelta(days=3)), ("Asia/Tokyo", NOW)):  # a later day, another place
+            later = {r["time"][:10]: r["id"] for r in self.read(event, zone=zone, now=now)}
+            same = ids.keys() & later.keys()
+            self.assertGreater(len(same), 10)
+            self.assertEqual({day: ids[day] for day in same}, {day: later[day] for day in same})
+
+    def test_a_series_in_the_notes(self):
+        event = REVIEW.replace("20260302", "20260223") + "\nRRULE:FREQ=WEEKLY"
+        source = Source("calendar", lambda: self.read(event))
+        self.route([source])
+        self.assertIn('- 10:00–10:30 "Budget review" with', self.text(DAILY))
+        rows = [line for line in self.text("People/Shah, Priya.md" if (self.vault / "People/Shah, Priya.md").exists()
+                                           else "People/Shah Priya.md").splitlines() if "Budget review" in line]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len({row.rsplit("^", 1)[1] for row in rows}), 3)
+        self.assertEqual(self.route([source]).changed, 0)
 
 
 class PrivateAddress(ServerCase):

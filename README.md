@@ -68,7 +68,7 @@ bin/turiya-assistant undo            # remove the timer and restore your old set
 | WhatsApp chats, from a separate reader. **Unofficial: your account is at risk** | `whatsapp.file`. See [WhatsApp setup](docs/WHATSAPP-SETUP.md) | Not `run` itself. The reader does |
 | Files you make yourself: `calendar.json`, `mail.json`, `chat.json` | `sources.folder`. Use the form of the [samples](turiya_assistant/samples), with local times | No |
 
-**A repeating meeting shows only on its first date.** Later dates are not worked out yet.
+**Repeating meetings show on each of their dates**, also when one was moved or called off. A few rare kinds of repeat are not read; the [product requirements](docs/PRD.md#6-known-limits) name them.
 
 `setup` sets all but the last for you. By hand, set `owner.name`, `owner.email` and `notes.folder` in the [settings](#settings) too. The notes folder must exist already. Then:
 
@@ -147,7 +147,7 @@ Flags win over the file. `--private` only adds to the list, and listing your own
 
 ## What is not built yet
 
-Google sign-in (OAuth), and the later dates of repeating meetings. The [product requirements](docs/PRD.md) list the status of each part.
+Google sign-in (OAuth). The [product requirements](docs/PRD.md) list the status of each part.
 
 ## Run the tests
 

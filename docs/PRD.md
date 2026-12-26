@@ -75,9 +75,10 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 - The rules for requests, promises and dates are simple and English only. They miss things.
 - The label "Contains instructions aimed at an AI" is a hint and can miss some wording. Safety does not depend on it: no code here can act on a message.
 - Times in the JSON source files have no time zone. They are read as local time.
-- A repeating meeting shows only on its first date. The later dates (`RRULE`) are not worked out.
+- Repeating meetings: daily, weekly, monthly and yearly repeats are read, with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH` and `WKST`. Repeats by the hour, minute or second, and `BYSETPOS`, `BYYEARDAY`, `BYWEEKNO`, `BYHOUR`, `BYMINUTE` and `BYSECOND`, are not. Such a meeting shows only on its first date, and its title then says so. If that date is long ago, it does not show at all.
+- A change to one date and all later ones (`RANGE=THISANDFUTURE`) counts for that one date only. An added date with a length of its own (`RDATE` with a `PERIOD`) is not shown.
 - An event with a time zone this computer does not know keeps its written time, and its title says so.
-- Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Calendar: the 2,000 events nearest to now, and 50 people invited to each. Your own notes make no to-dos.
+- Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Calendar: the 2,000 events nearest to now, at most 200 dates of one repeating event, and 50 people invited to each. Your own notes make no to-dos.
 - WhatsApp: the newest 500 messages, and the last 20 MB of the file. In a group, every "please" counts as asked of you. People choose their own names, so two with one name share a note.
 - `boot` and `ask` cannot see who reads their output. They remind you if chats may not go to an AI company, and they cannot prevent it.
 - A calendar address that redirects is refused.

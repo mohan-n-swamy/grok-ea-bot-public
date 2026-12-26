@@ -66,7 +66,7 @@ Key modules and entry points in this repository:
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `door.py` holds `boot` and `capture`; `vault.py` is the only module that opens notes
   - `turiya_assistant/guide.py`, `edit.py`, `own.py`, `timers.py`, `doctor.py`: `setup` and `undo`, the change of a settings file, our files outside the notes, the background timer, and the checks
-  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
+  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py` with `repeat.py` for repeating events, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
   - `readers/whatsapp/`: The optional WhatsApp reader for Node.js. Read-only, and tested with `node --test`
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
@@ -163,7 +163,7 @@ python3 tests/whatsapp_guard.py         # the WhatsApp reader can only read, and
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `door.py` holds `boot` and `capture`; `vault.py` is the only module that opens notes
   - `turiya_assistant/guide.py`: `setup` and `undo`. `edit.py` changes a settings file, `own.py` reads and writes our files outside the notes, `timers.py` makes and starts the background timer, and `doctor.py` checks it all
   - `docs/bots/`: What to paste into Grok, Claude, Gemini and ChatGPT. The text to copy is the same in all four
-  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
+  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py` with `repeat.py` for repeating events, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
   - `readers/whatsapp/`: The optional WhatsApp reader for Node.js: `sync.js`, `heartbeat.js`, `version.js` and `status-ack.js`. Off unless the person starts it
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
@@ -265,9 +265,10 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 - The rules for requests, promises and dates are simple and English only. They miss things.
 - The label "Contains instructions aimed at an AI" is a hint and can miss some wording. Safety does not depend on it: no code here can act on a message.
 - Times in the JSON source files have no time zone. They are read as local time.
-- A repeating meeting shows only on its first date. The later dates (`RRULE`) are not worked out.
+- Repeating meetings: daily, weekly, monthly and yearly repeats are read, with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH` and `WKST`. Repeats by the hour, minute or second, and `BYSETPOS`, `BYYEARDAY`, `BYWEEKNO`, `BYHOUR`, `BYMINUTE` and `BYSECOND`, are not. Such a meeting shows only on its first date, and its title then says so. If that date is long ago, it does not show at all.
+- A change to one date and all later ones (`RANGE=THISANDFUTURE`) counts for that one date only. An added date with a length of its own (`RDATE` with a `PERIOD`) is not shown.
 - An event with a time zone this computer does not know keeps its written time, and its title says so.
-- Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Calendar: the 2,000 events nearest to now, and 50 people invited to each. Your own notes make no to-dos.
+- Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Calendar: the 2,000 events nearest to now, at most 200 dates of one repeating event, and 50 people invited to each. Your own notes make no to-dos.
 - WhatsApp: the newest 500 messages, and the last 20 MB of the file. In a group, every "please" counts as asked of you. People choose their own names, so two with one name share a note.
 - `boot` and `ask` cannot see who reads their output. They remind you if chats may not go to an AI company, and they cannot prevent it.
 - A calendar address that redirects is refused.
@@ -321,7 +322,7 @@ Only if you choose that in setup. Then it runs every 15 minutes while you are si
 Run `bin/turiya-assistant undo`. It removes the timer and restores the settings you had before. Your notes stay. If you edited the settings in between, your version is kept beside them.
 
 **Can it read my Gmail or calendar?**
-Yes, read-only, with a Gmail app password and the private address of your calendar. The [setup page](GOOGLE-SETUP.md) has the steps. This has not been tested against a live Google account, and Google sign-in is not offered yet. A repeating meeting shows only on its first date.
+Yes, read-only, with a Gmail app password and the private address of your calendar. The [setup page](GOOGLE-SETUP.md) has the steps. This has not been tested against a live Google account, and Google sign-in is not offered yet. Repeating meetings show on each of their dates, except a few rare kinds of repeat that the [product requirements](PRD.md#6-known-limits) name.
 
 **Will it mark my mail as read, or change it?**
 No. It opens the mail folder read-only, and asks for messages in the way that leaves them unread. A test fails if the code could change a mailbox.
@@ -410,6 +411,9 @@ flowchart LR
 | Mail is opened with `EXAMINE` and read with `BODY.PEEK` | The server itself then refuses changes, and unread mail stays unread |
 | A message is known by the server's number, not by its `Message-ID` | The sender writes the `Message-ID`, and could copy one to hide another message |
 | The calendar address is looked up once, and that checked address is used | Looking it up again could lead into a private network. Redirects are refused for the same reason |
+| The dates of a repeating meeting are worked out in its own time zone, and only near today | 9:00 stays 9:00 when summer time starts or ends. A series that began in 1970 costs no more than a new one, unless its dates have to be counted (`COUNT`) |
+| A rule that cannot be read in full is not used at all | Leaving out one part of it would show wrong dates. The first date stays, and the title says that the others are missing |
+| Repeats have a limit on work for one rule and for the whole calendar | Anyone can send an invitation, so one must not be able to hold up the calendar |
 | Secrets come from the environment or a file with mode `0600` | A settings file gets copied and shared |
 | Open Brain is not a step | It cannot make the route fail. Its state is "not configured", "optional: unavailable" or "ok" |
 | A status that differs only in durations is not written | The same run twice changes no file |
@@ -418,7 +422,7 @@ flowchart LR
 | If the archive fails, the notes that would lose a row are not written | A list that is out of date for a day is better than a to-do that is gone |
 | A row is known by the ID at its end, in any month | The same row is never archived twice. A to-do is added again only if its tick has changed |
 | Rows are added before the closing marker, and nothing else in the archive is rewritten | What the person adds there stays |
-| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
+| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. This includes an address in angle brackets, such as `<file:///…>`. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
 | Bots use three commands and never the folder | Any AI can be swapped for another, and none needs access to mail, secrets or private folders |
 | `boot`, `ask` and `capture` use no AI and no network | The same notes give every bot the same briefing |
 | `boot` has a size limit, and its parts take turns until it is reached | A long to-do list cannot push out the brief, and what is left out is counted |
@@ -499,6 +503,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/sources/__init__.py` | Builds the list of sources from the settings, and reads the secrets when they are needed |
 | `turiya_assistant/sources/folder.py` | `.md` and `.txt` notes that changed in the last days. Skips notes this assistant writes |
 | `turiya_assistant/sources/ics.py` | The iCalendar reader. No network |
+| `turiya_assistant/sources/repeat.py` | The dates of a repeating event. Works on dates only, and opens nothing |
 | `turiya_assistant/sources/web.py` | Fetches the private calendar address: `https` only, public addresses only, no redirects |
 | `turiya_assistant/sources/imap.py` | The mailbox, read-only |
 | `turiya_assistant/sources/whatsapp.py` | The file that the WhatsApp reader writes. No network |
@@ -619,6 +624,25 @@ If the timer files are right and the timer is off, `setup` shows that it will st
 | `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
 | `title`, `text`, `link` | Text. Only a plain `https` link is written |
 
+### Repeating events
+
+`ics.py` gives one record for each date of a repeating event within `sources.days` of today, before or after.
+
+| Part of the calendar | What happens |
+|---|---|
+| `RRULE` with `FREQ` `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY` | Read, with `INTERVAL` (1 to 9,999), `COUNT`, `UNTIL` (included), `BYDAY` (such as `MO`, and `2TU` or `-1FR` by month or year), `BYMONTHDAY` (also `-1`), `BYMONTH` and `WKST`. More than one `RRULE` is fine |
+| `FREQ` `HOURLY`, `MINUTELY` or `SECONDLY`; `BYSETPOS`, `BYYEARDAY`, `BYWEEKNO`, `BYHOUR`, `BYMINUTE`, `BYSECOND`; a damaged rule | That rule is not used. The first date stays, and its title says that not all repeats can be read |
+| `EXDATE` | Takes a date away. It must be the same moment, in any time zone. A date without a time takes away only whole days |
+| `RDATE` | Adds a date. A `PERIOD` is left out |
+| An event with the same `UID` and a `RECURRENCE-ID` | Stands in for that date, also at another time. With `STATUS:CANCELLED` the date is gone. `RANGE=THISANDFUTURE` counts for that one date only |
+| `DTEND` or `DURATION` | The length of every date. `DTEND` gives an exact length; days in `DURATION` are calendar days |
+
+Dates are worked out in the time zone of the event, so its local time stays the same when summer time starts or ends. A day that a month does not have, such as 31 April or 29 February, is skipped. The first date always counts, also for `COUNT`.
+
+The `id` is made from the `UID` and the date by the rule, in UTC if its zone is known. So a moved meeting keeps its ID, and no two dates share one. An event that does not repeat has the same ID as before.
+
+Without `COUNT`, the search starts near today, however old the series is. With it, the days since the first date are counted. One rule may look at 40,000 days and a whole calendar at 500,000, and each date found counts as five more. Past that, a rule counts as one that cannot be read. One event gives at most 200 dates, and a calendar 2,000 events: the ones nearest to now.
+
 ### The WhatsApp file
 
 `messages.jsonl` has one JSON object on each line, and new ones are added at the end. A line of more than 100,000 bytes, or one that breaks the form, is left out and counted in the daily note. A last line without a line end is still being written, so it is waited for. If no line can be read, the source fails and its last good messages are used.
@@ -675,7 +699,7 @@ Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. 
 
 `Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are. If `Archive` cannot be read, `To-do.md` stays as it is too, because a ticked to-do may come back from there.
 
-In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text.
+In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text. An address in angle brackets, such as `<file:///…>` or `<private/plan.md>`, is checked in the same way and becomes "a note". HTML tags and comments stay as they are.
 
 ### `.turiya-assistant/status.json`
 
@@ -812,7 +836,7 @@ The [private address](https://support.google.com/calendar/answer/37648) lets any
 
 If the address gets out, use **Reset** on the same page. To use an exported `.ics` file and no network, set `calendar.file` instead.
 
-**A repeating meeting shows only on its first date.** The assistant does not work out the later dates yet, so check your calendar for those.
+**Repeating meetings show on each of their dates**, also when one was moved or called off. A few rare kinds of repeat are not read. The [known limits](PRD.md#6-known-limits) name them.
 
 ## Check it
 

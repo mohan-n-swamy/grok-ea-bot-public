@@ -15,6 +15,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/sources/__init__.py` | Builds the list of sources from the settings, and reads the secrets when they are needed |
 | `turiya_assistant/sources/folder.py` | `.md` and `.txt` notes that changed in the last days. Skips notes this assistant writes |
 | `turiya_assistant/sources/ics.py` | The iCalendar reader. No network |
+| `turiya_assistant/sources/repeat.py` | The dates of a repeating event. Works on dates only, and opens nothing |
 | `turiya_assistant/sources/web.py` | Fetches the private calendar address: `https` only, public addresses only, no redirects |
 | `turiya_assistant/sources/imap.py` | The mailbox, read-only |
 | `turiya_assistant/sources/whatsapp.py` | The file that the WhatsApp reader writes. No network |
@@ -135,6 +136,25 @@ If the timer files are right and the timer is off, `setup` shows that it will st
 | `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
 | `title`, `text`, `link` | Text. Only a plain `https` link is written |
 
+### Repeating events
+
+`ics.py` gives one record for each date of a repeating event within `sources.days` of today, before or after.
+
+| Part of the calendar | What happens |
+|---|---|
+| `RRULE` with `FREQ` `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY` | Read, with `INTERVAL` (1 to 9,999), `COUNT`, `UNTIL` (included), `BYDAY` (such as `MO`, and `2TU` or `-1FR` by month or year), `BYMONTHDAY` (also `-1`), `BYMONTH` and `WKST`. More than one `RRULE` is fine |
+| `FREQ` `HOURLY`, `MINUTELY` or `SECONDLY`; `BYSETPOS`, `BYYEARDAY`, `BYWEEKNO`, `BYHOUR`, `BYMINUTE`, `BYSECOND`; a damaged rule | That rule is not used. The first date stays, and its title says that not all repeats can be read |
+| `EXDATE` | Takes a date away. It must be the same moment, in any time zone. A date without a time takes away only whole days |
+| `RDATE` | Adds a date. A `PERIOD` is left out |
+| An event with the same `UID` and a `RECURRENCE-ID` | Stands in for that date, also at another time. With `STATUS:CANCELLED` the date is gone. `RANGE=THISANDFUTURE` counts for that one date only |
+| `DTEND` or `DURATION` | The length of every date. `DTEND` gives an exact length; days in `DURATION` are calendar days |
+
+Dates are worked out in the time zone of the event, so its local time stays the same when summer time starts or ends. A day that a month does not have, such as 31 April or 29 February, is skipped. The first date always counts, also for `COUNT`.
+
+The `id` is made from the `UID` and the date by the rule, in UTC if its zone is known. So a moved meeting keeps its ID, and no two dates share one. An event that does not repeat has the same ID as before.
+
+Without `COUNT`, the search starts near today, however old the series is. With it, the days since the first date are counted. One rule may look at 40,000 days and a whole calendar at 500,000, and each date found counts as five more. Past that, a rule counts as one that cannot be read. One event gives at most 200 dates, and a calendar 2,000 events: the ones nearest to now.
+
 ### The WhatsApp file
 
 `messages.jsonl` has one JSON object on each line, and new ones are added at the end. A line of more than 100,000 bytes, or one that breaks the form, is left out and counted in the daily note. A last line without a line end is still being written, so it is waited for. If no line can be read, the source fails and its last good messages are used.
@@ -191,7 +211,7 @@ Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. 
 
 `Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are. If `Archive` cannot be read, `To-do.md` stays as it is too, because a ticked to-do may come back from there.
 
-In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text.
+In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text. An address in angle brackets, such as `<file:///…>` or `<private/plan.md>`, is checked in the same way and becomes "a note". HTML tags and comments stay as they are.
 
 ### `.turiya-assistant/status.json`
 
