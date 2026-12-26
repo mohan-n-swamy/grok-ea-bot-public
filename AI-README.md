@@ -55,7 +55,7 @@ Key modules and entry points in this repository:
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `door.py` holds `boot` and `capture`; `vault.py` is the only module that opens notes
   - `turiya_assistant/guide.py`, `edit.py`, `own.py`, `timers.py`, `doctor.py`: `setup` and `undo`, the change of a settings file, our files outside the notes, the background timer, and the checks
-  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
+  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py` with `repeat.py` for repeating events, `imap.py`, `web.py` for the private calendar link, and `whatsapp.py` for the file of the WhatsApp reader
   - `readers/whatsapp/`: The optional WhatsApp reader for Node.js. Read-only, and tested with `node --test`
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator

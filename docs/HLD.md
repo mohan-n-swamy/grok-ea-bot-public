@@ -37,6 +37,9 @@ flowchart LR
 | Mail is opened with `EXAMINE` and read with `BODY.PEEK` | The server itself then refuses changes, and unread mail stays unread |
 | A message is known by the server's number, not by its `Message-ID` | The sender writes the `Message-ID`, and could copy one to hide another message |
 | The calendar address is looked up once, and that checked address is used | Looking it up again could lead into a private network. Redirects are refused for the same reason |
+| The dates of a repeating meeting are worked out in its own time zone, and only near today | 9:00 stays 9:00 when summer time starts or ends. A series that began in 1970 costs no more than a new one, unless its dates have to be counted (`COUNT`) |
+| A rule that cannot be read in full is not used at all | Leaving out one part of it would show wrong dates. The first date stays, and the title says that the others are missing |
+| Repeats have a limit on work for one rule and for the whole calendar | Anyone can send an invitation, so one must not be able to hold up the calendar |
 | Secrets come from the environment or a file with mode `0600` | A settings file gets copied and shared |
 | Open Brain is not a step | It cannot make the route fail. Its state is "not configured", "optional: unavailable" or "ok" |
 | A status that differs only in durations is not written | The same run twice changes no file |
@@ -45,7 +48,7 @@ flowchart LR
 | If the archive fails, the notes that would lose a row are not written | A list that is out of date for a day is better than a to-do that is gone |
 | A row is known by the ID at its end, in any month | The same row is never archived twice. A to-do is added again only if its tick has changed |
 | Rows are added before the closing marker, and nothing else in the archive is rewritten | What the person adds there stays |
-| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
+| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. This includes an address in angle brackets, such as `<file:///…>`. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
 | Bots use three commands and never the folder | Any AI can be swapped for another, and none needs access to mail, secrets or private folders |
 | `boot`, `ask` and `capture` use no AI and no network | The same notes give every bot the same briefing |
 | `boot` has a size limit, and its parts take turns until it is reached | A long to-do list cannot push out the brief, and what is left out is counted |

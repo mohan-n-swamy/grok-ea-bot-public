@@ -25,7 +25,7 @@ Only if you choose that in setup. Then it runs every 15 minutes while you are si
 Run `bin/turiya-assistant undo`. It removes the timer and restores the settings you had before. Your notes stay. If you edited the settings in between, your version is kept beside them.
 
 **Can it read my Gmail or calendar?**
-Yes, read-only, with a Gmail app password and the private address of your calendar. The [setup page](GOOGLE-SETUP.md) has the steps. This has not been tested against a live Google account, and Google sign-in is not offered yet. A repeating meeting shows only on its first date.
+Yes, read-only, with a Gmail app password and the private address of your calendar. The [setup page](GOOGLE-SETUP.md) has the steps. This has not been tested against a live Google account, and Google sign-in is not offered yet. Repeating meetings show on each of their dates, except a few rare kinds of repeat that the [product requirements](PRD.md#6-known-limits) name.
 
 **Will it mark my mail as read, or change it?**
 No. It opens the mail folder read-only, and asks for messages in the way that leaves them unread. A test fails if the code could change a mailbox.

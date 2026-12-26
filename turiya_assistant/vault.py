@@ -30,6 +30,8 @@ MAX_LINKS = 40  # as many as Linux follows
 MARKER = re.compile(rb"<!--\s*/?\s*x\s*:", re.I)  # any marker, also one that is not written quite right
 # Links are [[target|text]] and [text](target). Text from outside is escaped, so it never looks like either.
 WIKI_LINK = re.compile(r"\[\[([^\[\]|\n]*(?:\|(?:(?!\[\[|\]\](?!\]))[^\n])*)?)\]\]")  # the words may hold [brackets]
+ANGLED = re.compile(r"(?<!\\)(\\*)<([^<>\n]*)>")  # <address>, a link without words, and any backslashes before it
+TAG = re.compile(r"!--.*--|!(?:[a-z]|\[CDATA\[).*|\?[a-z].*\?|/?(?:[a-z][a-z0-9-]*)?\s*/?", re.I)  # a comment or an HTML tag such as </b>, and no address
 BLANK = re.compile(r"(?:\n(?:[ \t]*>)*|\s)*")
 SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 OPEN_SCHEMES = ("http:", "https:", "mailto:")  # every other scheme can open something on this computer
@@ -330,6 +332,9 @@ class Vault:
         plain = ESCAPE.sub(r"\1", target)
         try:
             texts = (target, plain, html.unescape(target), html.unescape(plain))
+            if loose:  # <target> and then words is no link, but an app may still take the target, with or without them
+                texts += tuple(found for text in texts for found in (
+                    text.strip().lstrip("<").partition(">")[0], re.sub("[<>]", "", text)))
             for read in {read for text in texts for read in (text.strip(), _as_url(text))}:
                 for url in (read, _as_url(_unquote(read))):
                     scheme = SCHEME.match(url)
@@ -368,11 +373,19 @@ class Vault:
                 target = target[:-1]
             return m[0] if self._safe_target(rel, target, True) else words or "a note"
 
+        def angled(m):
+            before, target = m.groups()
+            if len(before) % 2 or TAG.fullmatch(target):  # an odd one escapes the "<"
+                return m[0]
+            # Prose and tags with attributes need no exemption: as a loose link they are harmless, so they stay.
+            return m[0] if self._safe_target(rel, target, False, True) else before + "a note"
+
         before = None
         while before != body:  # what is left of one link can form another
             before = body
             body = _strip_links(WIKI_LINK.sub(wiki, body),
                                 lambda target, loose: self._safe_target(rel, target, False, loose))
+            body = ANGLED.sub(angled, body)
         # Last, because taking a link away can put a marker together.
         return re.sub(r"<(?=!--\s*/?\s*x\s*:)", "&lt;", body, flags=re.I)
 

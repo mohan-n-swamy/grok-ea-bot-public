@@ -499,6 +499,47 @@ class LinkGuard(FilingCase):
         self.assertKept("[x](Note: call Bob)", "[[Note: call Bob]]", "[a](https://example.com/a?b=1#c)",
                         "[a](http://example.com)", "[a](mailto:priya@acme.example?subject=hi)")
 
+    def test_an_address_in_angle_brackets_is_a_link_too(self):
+        self.assertBecomes({f"see <{target}> now": "see a note now" for target in (
+            "obsidian://open?file=private/plan", "file:///etc/passwd", "javascript:alert(1)", "JAVASCRIPT:alert(1)",
+            "javascript: alert(1)", "f&#105;le:///etc/passwd", "file%3A///etc/passwd", "private/plan.md", "../escape",
+            "Work/../private/plan.md", r"private\plan.md", "Escape/plan.md", "/etc/passwd", "obsidian://open?file=private/my plan",
+            "C:/Users/secret.md")})
+        self.assertBecomes({r"\\\\<file:///etc/passwd>": r"\\\\a note", "<b <file:///x>": "<b a note",
+                            "[<file:///x>](https://example.com)": "[a note](https://example.com)",
+                            "<[file](Work/a.md):///x> <fi[l](private/x)e:///x>": "<[file](Work/a.md):///x> a note"})
+        self.assertKept("<https://example.com>", "<http://example.com/a?b=1#c>", "<mailto:a@b.example>", "<a@b.example>",
+                        "<Work/a.md>", "<b>bold</b><br/>", "<br />", '<span class="a">x</span>', "a < b and c > d", "<-", "<>", "</>",
+                        "<Note: call Bob>", r"\<file:///etc/passwd>", "&lt;file:///etc/passwd&gt;", "[a](<Work/my note.md>)",
+                        "<!-- mine: ../x -->")
+
+    def test_a_space_inside_angle_brackets_does_not_get_past(self):
+        self.assertBecomes({f"see <{target}> now": "see a note now" for target in (
+            "obsidian%3A//open?file=private/my plan", "javascript%3A alert(1)", "file%3A///etc/passwd ",
+            "fi%09le:///etc/my passwd", "%01file:///etc/passwd ", " private/plan.md", "private/plan.md ", " ../escape",
+            "pri\tvate/plan.md", "private/my plan.md", "%70rivate/my plan.md", "Work/../private/my plan.md")})
+        self.assertKept("<see note above>", "<https://example.com>", "<mailto:a@b.example>", '<a href="Work/a.md">')
+
+    def test_only_comments_declarations_and_instructions_are_taken_for_markup(self):
+        self.assertBecomes({f"see <{target}> now": "see a note now" for target in (
+            "!/../private/plan.md", "?/../private/plan.md", "?x/../private/plan.md", "!-/../private/plan.md")})
+        self.assertKept("<!DOCTYPE html>", '<?xml version="1.0"?>', "<!-- mine: ../x -->", "<![CDATA[../x]]>")
+
+    def test_a_marker_is_still_made_harmless_beside_an_address(self):
+        self.assertBecomes({"<!-- x:todo --> <https://example.com>": "&lt;!-- x:todo --> <https://example.com>",
+                            "<!--x:todo--> <file:///x>": "&lt;!--x:todo--> a note",
+                            "<!-<file:///x>- /x:todo -->": "<!-a note- /x:todo -->"})
+        vault = Vault(self.vault)
+        vault.write_blocks("To-do.md", {"todo": "- <file:///x> <https://example.com>"})
+        self.assertEqual(self.text("To-do.md"), "<!-- x:todo -->\n- a note <https://example.com>\n<!-- /x:todo -->\n")
+
+    def test_words_after_an_address_in_angle_brackets_do_not_hide_it(self):
+        self.assertBecomes({f"[x]({target})": "x" for target in (
+            "<file:///etc/passwd> junk", " <file:///etc/passwd> junk", "<file:///etc/passwd>junk", "<file:///etc/passwd",
+            "<obsidian://open?file=private/plan> junk", "<javascript: alert(1)> junk", "<f&#105;le:///etc/passwd> junk",
+            "<private/plan.md> junk", "<private> junk", "<../outside.md> junk", "<<file:///etc/passwd>> junk")})
+        self.assertKept("[x](<https://example.com> junk)", "[x](<Work/a.md> junk)", "[x](<mailto:a@b.example> junk)")
+
     def test_a_query_does_not_hide_where_a_path_leads(self):
         self.assertBecomes({f"[x]({target})": "x" for target in (
             "..?a=1", "private?a=1", "Escape?a=1", "private?a=1#b", "private/plan.md?x", "..&#63;a=1")})

@@ -68,7 +68,7 @@ The [private address](https://support.google.com/calendar/answer/37648) lets any
 
 If the address gets out, use **Reset** on the same page. To use an exported `.ics` file and no network, set `calendar.file` instead.
 
-**A repeating meeting shows only on its first date.** The assistant does not work out the later dates yet, so check your calendar for those.
+**Repeating meetings show on each of their dates**, also when one was moved or called off. A few rare kinds of repeat are not read. The [known limits](PRD.md#6-known-limits) name them.
 
 ## Check it
 
