@@ -175,7 +175,7 @@ def run(vault: Vault, sources: list[Source], setup: Setup, settings: Settings,
             picture = understand([i for one in loaded for i in one.items], setup.me)
             hours = time.fromisoformat(settings.work_start), time.fromisoformat(settings.work_end)
             outside = frozenset(i for i in picture.others if i.source == "calendar" and i.time.date() == today
-                                and outside_hours(i, *hours))
+                                and not i.all_day and outside_hours(i, *hours))
             step.items = len(picture.tasks)
 
         with health.step("file") as step:

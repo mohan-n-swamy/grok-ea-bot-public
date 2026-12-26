@@ -1,8 +1,8 @@
 # Executive Assistant - Turiya version
 
-> Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, or on files you export yourself, and answers offline. It does not connect to an account yet. It sends nothing.
+> Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, a folder of notes, a calendar and an IMAP mailbox, all read-only, and answers offline. It has not been tested against a live Google account. It sends nothing.
 
-Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, or on files you export yourself, and answers offline. It does not connect to an account yet. It sends nothing.
+Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, a folder of notes, a calendar and an IMAP mailbox, all read-only, and answers offline. It has not been tested against a live Google account. It sends nothing.
 
 - Live AI Web Index: https://mohan-n-swamy.github.io/repos/grok-ea-bot-public/
 - Single-File Full Context (`llms-full.txt`): https://mohan-n-swamy.github.io/repos/grok-ea-bot-public/llms-full.txt
@@ -12,11 +12,12 @@ Reads your mail, calendar and chats, writes what matters into your own notes, an
 ## Core Documentation
 
 - [AI Agent Discovery & Adaptation Guide](AI-README.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/AI-README.md): Capabilities, required inputs, module map, and step-by-step adaptation playbook.
-- [Complete Single-File LLM Corpus](llms-full.txt) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/llms-full.txt): Concatenated AI-README, .env.example, PRD, PR-FAQ, HLD, LLD, and 2026 research in one fetch.
+- [Complete Single-File LLM Corpus](llms-full.txt) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/llms-full.txt): Concatenated AI-README, .env.example, PRD, PR-FAQ, HLD, LLD, Google setup, and 2026 research in one fetch.
 - [Machine JSON Manifest](ai-manifest.json) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/ai-manifest.json): Schema.org `SoftwareSourceCode` metadata, search queries, and `.env` contract.
 - [Repository Agent Rules](AGENTS.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/AGENTS.md): Build, test, lint, and modification guardrails for coding agents.
 - [Product Requirements Document](docs/PRD.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/docs/PRD.md): Who it is for, the five steps, the rules, and what is built.
 - [Working-Backwards PR-FAQ](docs/PR-FAQ.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/docs/PR-FAQ.md): Press release and questions about use and safety.
 - [High-Level Design](docs/HLD.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/docs/HLD.md): System topology, Mermaid data flow, and architectural trade-offs.
 - [Low-Level Design & Runbook](docs/LLD.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/docs/LLD.md): Module contracts, environment variables, and operations runbook.
+- [Connect Gmail and Google Calendar](docs/GOOGLE-SETUP.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/docs/GOOGLE-SETUP.md): App password, private calendar address, and what is not tested yet.
 - [2026 Ecosystem Research](docs/RESEARCH-2026.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/docs/RESEARCH-2026.md): Landscape comparison, standards alignment, and 2026 upgrades.

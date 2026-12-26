@@ -13,7 +13,7 @@ from datetime import tzinfo
 from pathlib import Path
 
 from .clock import named_zone, system_zone
-from .collect import SOURCES, Person
+from .collect import FOLDER as NOTES_FOLDER, SOURCES, TIMEOUT, Person
 from .text import safe_address
 from .vault import DEFAULT_PRIVATE, VaultError, private_names
 
@@ -25,13 +25,27 @@ except ImportError:  # Python 3.9 and 3.10
 FOLDER = "~/.config/turiya-assistant"
 NAMES = ("config.toml", "config.json")
 KNOWN = {"owner": {"name", "email"}, "notes": {"folder", "private", "include_default_private"},
-         "time": {"zone", "work_start", "work_end"}, "bots": {"names"}, "sources": {"folder", "off"},
+         "time": {"zone", "work_start", "work_end"}, "bots": {"names"}, "sources": {"folder", "off", "timeout", "days"},
+         "folder": {"paths"}, "calendar": {"file", "online", "address_file"},
+         "mail": {"user", "server", "port", "folder", "password_file"},
          "open_brain": {"enabled"}}
+SERVER = re.compile(r"[A-Za-z0-9.-]+")
+PRINTABLE = re.compile(r"[ -~]+")
 HOUR = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 
 
 class SettingsError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Mailbox:
+    """Where the mail is. The password is not here: it is read when it is needed."""
+    user: str
+    server: str
+    port: int
+    folder: str
+    password_file: Path | None
 
 
 @dataclass(frozen=True)
@@ -48,6 +62,13 @@ class Settings:
     bots: tuple[str, ...] = ()
     sources: Path | None = None     # the folder with calendar.json, mail.json and chat.json
     off: tuple[str, ...] = ()       # sources that are switched off
+    timeout: int = TIMEOUT          # seconds each source may take
+    days: int = 7                   # how far back mail and notes go, and the calendar both ways
+    folders: tuple[Path, ...] = ()  # folders of notes to read
+    calendar_file: Path | None = None
+    calendar_online: bool = False   # read the calendar from its private web address, which is kept elsewhere
+    calendar_address_file: Path | None = None
+    mail: Mailbox | None = None
     open_brain: bool = False
 
 
@@ -132,17 +153,24 @@ def _build(raw: dict, source: Path | None) -> Settings:
             raise SettingsError(f"{table}.{key} must be a list of names in quotes")
         return tuple(v.strip() for v in value)
 
-    def folder(table: str) -> Path | None:
-        value = text(table, "folder")
-        if not value:
-            return None
+    def full_path(value: str, label: str) -> Path:
         try:
             path = Path(value).expanduser()
         except RuntimeError:  # ~someone who does not exist
             path = Path()
         if not path.is_absolute():
-            raise SettingsError(f"{table}.folder must be a full path, or start with ~/")
+            raise SettingsError(f"{label} must be a full path, or start with ~/")
         return path
+
+    def place(table: str, key: str = "folder") -> Path | None:
+        value = text(table, key)
+        return full_path(value, f"{table}.{key}") if value else None
+
+    def number(table: str, key: str, default: int, most: int) -> int:
+        value = raw.get(table, {}).get(key, default)
+        if type(value) is not int or not 1 <= value <= most:
+            raise SettingsError(f"{table}.{key} must be a whole number from 1 to {most}")
+        return value
 
     def switch(table: str, key: str, default: bool) -> bool:
         value = raw.get(table, {}).get(key, default)
@@ -168,11 +196,34 @@ def _build(raw: dict, source: Path | None) -> Settings:
 
     off = names("sources", "off", ())
     for name in off:
-        if name not in SOURCES:
-            raise SettingsError(f"sources.off: there is no source called {name}. The sources are {', '.join(SOURCES)}.")
+        if name not in (*SOURCES, NOTES_FOLDER):
+            raise SettingsError(f"sources.off: there is no source called {name}. The sources are {', '.join((*SOURCES, NOTES_FOLDER))}.")
 
-    return Settings(zone, zone_name, zone_found, source, Person(owner, email) if owner else None, folder("notes"),
-                    private, start, end, names("bots", "names", ()), folder("sources"), off,
+    calendar_file, online = place("calendar", "file"), switch("calendar", "online", False)
+    if calendar_file and online:
+        raise SettingsError("calendar.file and calendar.online are both set. Keep one of them.")
+    address_file = place("calendar", "address_file")
+    if address_file and not online:
+        raise SettingsError("calendar.address_file needs calendar.online = true")
+
+    mail, user = None, text("mail", "user")
+    if user:
+        server, box = text("mail", "server", "imap.gmail.com"), text("mail", "folder", "INBOX")
+        if not SERVER.fullmatch(server):
+            raise SettingsError("mail.server must be a server name such as imap.gmail.com")
+        if not all(PRINTABLE.fullmatch(value) for value in (user, box)):
+            raise SettingsError("mail.user and mail.folder must be plain letters, digits and signs")
+        mail = Mailbox(user, server, number("mail", "port", 993, 65535), box, place("mail", "password_file"))
+    elif raw.get("mail"):
+        raise SettingsError("mail.user is not set")
+    if (mail or calendar_file or online) and not email:
+        raise SettingsError("mail and calendar need owner.email, to tell your messages from other people's")
+
+    return Settings(zone, zone_name, zone_found, source, Person(owner, email) if owner else None, place("notes"),
+                    private, start, end, names("bots", "names", ()), place("sources"), off,
+                    number("sources", "timeout", TIMEOUT, 600), number("sources", "days", 7, 90),
+                    tuple(full_path(value, "folder.paths") for value in names("folder", "paths", ())),
+                    calendar_file, online, address_file, mail,
                     switch("open_brain", "enabled", False))
 
 

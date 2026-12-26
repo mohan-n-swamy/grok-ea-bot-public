@@ -1,6 +1,6 @@
 # PR-FAQ: Executive Assistant - Turiya version
 
-The press release describes the first full version. **Today the demo and the route are built.** The route runs on invented sample data, or on files you export yourself. It cannot connect to a real account yet.
+The press release describes the first full version. **Today the demo and the route are built.** It can read a folder of notes, a calendar and a mailbox. Those connections have not been tested against a live Google account.
 
 ## Press release (written ahead of the release)
 
@@ -16,7 +16,10 @@ It works in five steps: **Collect, Understand, File, Answer, Act**. In the first
 Run `bin/turiya-assistant demo`. It builds the four kinds of note from sample data, with no login, AI or network. Then ask the notes a question with `bin/turiya-assistant ask`.
 
 **Can it read my Gmail or calendar?**
-Not by itself yet. `turiya-assistant run` reads files you export yourself. Real sources come in a later release, and they will be read-only.
+Yes, read-only, with a Gmail app password and the private address of your calendar. The [setup page](GOOGLE-SETUP.md) has the steps. This has not been tested against a live Google account, and Google sign-in is not offered yet. A repeating meeting shows only on its first date.
+
+**Will it mark my mail as read, or change it?**
+No. It opens the mail folder read-only, and asks for messages in the way that leaves them unread. A test fails if the code could change a mailbox.
 
 **What about WhatsApp?**
 It comes last and will be off until you choose it. It needs an unofficial library that WhatsApp does not support, so your account could be restricted. Setup will say this before you decide. It will only read.
@@ -41,8 +44,11 @@ The mail is quoted in your notes and nothing acts on it. The sample data include
 **Is it safe to give the notes to an AI?**
 The notes contain other people's words, and those can include instructions. `ask` says so above its answers. Use an AI that cannot send or delete anything without asking you.
 
-**How do I know it does not use the network?**
-The tests run each command with a hook that fails on any network use or program start. Another test fails if a send call appears anywhere in the repo.
+**Where are my mail password and calendar address kept?**
+Where you put them: in an environment variable, or in a file that only you can open. A file that others can open is refused. They are never written into the notes, the status or an error. An app password opens your whole mailbox, so keep it safe.
+
+**When does it use the network?**
+Only in `run`, and only if you set up mail or an online calendar. The tests run the other commands with a hook that fails on any network use or program start. Another test fails if a send call appears anywhere in the repo.
 
 **What happens when a source breaks?**
-The others finish. The daily note says when that source last worked, and its earlier items are kept. `turiya-assistant status` shows the reason.
+The others finish, also when one hangs: each has a time limit. The daily note says when that source last worked, and its earlier items are kept. `turiya-assistant status` shows the reason.

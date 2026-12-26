@@ -8,7 +8,7 @@ import re
 from datetime import date, datetime
 
 from .act import Proposal
-from .collect import Item, Loaded
+from .collect import FOLDER, Item, Loaded
 from .text import md, quote, safe_link
 from .understand import Picture, Task
 
@@ -73,12 +73,17 @@ def _message(item: Item, picture: Picture) -> str:
     return f"- {item.time:%H:%M} {people} · {_said(item, picture.others[item])}{source_link(item)}{flag}"
 
 
+def _note(item: Item, picture: Picture) -> str:
+    return f"- {item.time:%H:%M} {_said(item, ())}{source_link(item)}{FLAG if item in picture.flagged else ''}"
+
+
 def _meeting(item: Item, picture: Picture, outside: frozenset[Item]) -> str:
     people = ", ".join(person_link(n) for n in picture.others[item]) or "only you"
     end = f"–{item.end:%H:%M}" if item.end else ""
     late = " · outside your working hours" if item in outside else ""
     flag = FLAG if item in picture.flagged else ""
-    return f"- {item.time:%H:%M}{end} {quote(item.title)} with {people}{late}{source_link(item)}{flag}"
+    when = "All day" if item.all_day else f"{item.time:%H:%M}{end}"
+    return f"- {when} {quote(item.title)} with {people}{late}{source_link(item)}{flag}"
 
 
 def daily_note(loaded: list[Loaded], picture: Picture, now: datetime, outside: frozenset[Item]) -> dict[str, str]:
@@ -87,7 +92,8 @@ def daily_note(loaded: list[Loaded], picture: Picture, now: datetime, outside: f
     blocks = {"day": f"# {day(now.date())}\n\n" + section("Sources", health, "")}
     for one in loaded:
         today = [i for i in one.items if i.time.date() == now.date()]
-        lines = [_meeting(i, picture, outside) if one.source == "calendar" else _message(i, picture) for i in today]
+        lines = [_meeting(i, picture, outside) if one.source == "calendar" else
+                 _note(i, picture) if one.source == FOLDER else _message(i, picture) for i in today]
         empty = ("Nothing to show, because this is switched off." if one.off else
                  "Nothing to show, because this did not load." if one.error else "Nothing today.")
         blocks[one.source] = section(one.source.capitalize(), lines, empty)

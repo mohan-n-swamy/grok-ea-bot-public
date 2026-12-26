@@ -7,9 +7,9 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from . import demo, file, route, settings
+from . import demo, file, route, settings, sources
 from .answer import ask
-from .collect import Setup, SourceError, file_sources
+from .collect import Setup, SourceError
 from .settings import Settings, SettingsError
 from .text import clean
 from .vault import STATUS, Vault, VaultError, private_names
@@ -56,6 +56,10 @@ def _show(args) -> int:
             ("Working hours", f"{chosen.work_start} to {chosen.work_end}"),
             ("Bots", ", ".join(chosen.bots) or "none"),
             ("Sources folder", str(chosen.sources or "not set")),
+            ("Notes to read", ", ".join(map(str, chosen.folders)) or "not set"),
+            ("Calendar", "a private web address" if chosen.calendar_online else str(chosen.calendar_file or "not set")),
+            ("Mail", f"{chosen.mail.user} at {chosen.mail.server}, read-only" if chosen.mail else "not set"),
+            ("Source limits", f"{chosen.timeout} seconds, {chosen.days} days"),
             ("Switched off", ", ".join(chosen.off) or "none"),
             ("Open Brain", "on" if chosen.open_brain else "off")):
         print(f"  {label:<17}{clean(value, 4096)}")
@@ -90,16 +94,18 @@ def _run(args) -> int:
         vault = Vault(args.vault or DEMO_FOLDER, chosen.private)
         result = demo.run(vault, demo.SAMPLES, chosen)
     else:
-        if chosen.sources is None:
-            raise SettingsError("sources.folder is not set. Set it, or try the sample data with: run --sample")
+        if not sources.configured(chosen):
+            raise SettingsError("there is nothing to read: sources.folder is not set, and there is no folder, calendar "
+                                "or mail either. Set one, or try the sample data with: run --sample")
         if chosen.owner is None:
             raise SettingsError("owner.name is not set, so I cannot tell your messages from other people's")
         vault = _notes(chosen)
-        inbox = Vault(chosen.sources, chosen.private, "sources")  # so a private folder is not opened here either
-        if not inbox.root.is_dir():
+        # A Vault too, so a private folder is not opened here either.
+        inbox = Vault(chosen.sources, chosen.private, "sources") if chosen.sources else None
+        if inbox and not inbox.root.is_dir():
             raise VaultError(f"There is no sources folder at {inbox.root}")
         now = datetime.now(chosen.zone).replace(tzinfo=None)
-        result = route.run(vault, file_sources(inbox.load, chosen.off), Setup(now, chosen.owner), chosen,
+        result = route.run(vault, sources.build(chosen, inbox, now), Setup(now, chosen.owner), chosen,
                            route.open_brain(chosen))
     print(f"Notes are in {clean(str(vault.root), 4096)}\n\n{_report(result.status)}\n")
     print(f"{result.changed} notes changed. Nothing was sent.")
@@ -184,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="use your own copy of the sample data")
     sample.set_defaults(run=_demo)
 
-    whole = commands.add_parser("run", parents=[shared, timed], help="run the five steps on your source files")
+    whole = commands.add_parser("run", parents=[shared, timed], help="run the five steps on your own sources")
     whole.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")
     whole.add_argument("--sample", action="store_true",
                        help=f"use the sample data, and put the notes in --vault or ./{DEMO_FOLDER}")

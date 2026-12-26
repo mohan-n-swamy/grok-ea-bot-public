@@ -12,6 +12,11 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/route.py` | Runs the five steps for `demo` and `run`, and records their health |
 | `turiya_assistant/demo.py` | Gives the sample data, time and user to the route |
 | `turiya_assistant/collect.py` | Collect: the `Source` and `Item` contract, and the fallback to the last good load |
+| `turiya_assistant/sources/__init__.py` | Builds the list of sources from the settings, and reads the secrets when they are needed |
+| `turiya_assistant/sources/folder.py` | `.md` and `.txt` notes that changed in the last days. Skips notes this assistant writes |
+| `turiya_assistant/sources/ics.py` | The iCalendar reader. No network |
+| `turiya_assistant/sources/web.py` | Fetches the private calendar address: `https` only, public addresses only, no redirects |
+| `turiya_assistant/sources/imap.py` | The mailbox, read-only |
 | `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
 | `turiya_assistant/file.py`, `text.py` | File: the four outputs, and the escaping of incoming text |
 | `turiya_assistant/answer.py` | Answer: word matching over the notes |
@@ -25,7 +30,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo, route and sources, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
 
 ### `turiya-assistant` commands
 
@@ -37,7 +42,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `ask [--vault DIR] [--config FILE] [--private NAME] "QUESTION"` | `0` answered; `1` nothing found; `2` could not run |
 | `settings [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` shown; `2` a setting is wrong |
 
-The only environment variables it uses are the standard `HOME` and `TZ`. The table in section 2 is for the older engine.
+The environment variables it uses are the standard `HOME` and `TZ`, and the secrets `TURIYA_IMAP_PASSWORD` and `TURIYA_CALENDAR_ADDRESS`, only when mail or the online calendar is on. Python's own TLS settings, such as `SSL_CERT_FILE`, apply too. The table in section 2 is for the older engine.
 
 ### `turiya-assistant` settings
 
@@ -52,9 +57,18 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | `time.zone` | `"auto"` | `auto` uses `TZ`, then `/etc/localtime`. `--timezone` wins |
 | `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Meetings outside them are marked in the daily note and the brief |
 | `bots.names` | `[]` | Shown at the end of `run` |
-| `sources.folder` | not set | A full path, or one that starts with `~/`. Holds `calendar.json`, `mail.json` and `chat.json` for `run`, which needs the folder to exist |
-| `sources.off` | `[]` | `calendar`, `mail` or `chat`. Drops the stored copies of its messages, so its to-dos leave the list |
+| `sources.folder` | not set | A full path, or one that starts with `~/`. May hold `calendar.json`, `mail.json` and `chat.json` for `run`, which needs the folder to exist. A real calendar or mailbox replaces its file |
+| `sources.off` | `[]` | `calendar`, `mail`, `chat` or `folder`. Drops the stored copies of its messages, so its to-dos leave the list |
+| `sources.timeout` | `15` | Seconds for each source, 1 to 600 |
+| `sources.days` | `7` | 1 to 90. How far back mail and notes go, and the calendar both ways |
+| `folder.paths` | `[]` | Full paths. Private folders, hidden folders and links inside them are never opened |
+| `calendar.file` | not set | An `.ics` file, at most 10 MB. Not together with `calendar.online` |
+| `calendar.online` | `false` | Reads the address in `TURIYA_CALENDAR_ADDRESS`, or in `calendar.address_file` |
+| `mail.user` | not set | Switches mail on. The password is in `TURIYA_IMAP_PASSWORD`, or in `mail.password_file` |
+| `mail.server`, `mail.port`, `mail.folder` | `imap.gmail.com`, `993`, `INBOX` | IMAP over TLS. The certificate is always checked |
 | `open_brain.enabled` | `false` | `true` shows "optional: unavailable", because no adapter ships yet |
+
+Mail and the calendar need `owner.email`. A secret file must be your own, with mode `0600` or stricter, not a link, and not in a private folder.
 
 An unknown or wrong setting stops the command with exit code `2` before any note is opened. `demo` and `run --sample` never write to `notes.folder` unless you name that folder yourself: sample data does not belong in real notes.
 
@@ -62,12 +76,13 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 
 ### A source plug-in
 
-`Source(name, read)` in `collect.py`. `read()` returns a list of records, or raises `SourceError` with a reason that is safe to write into the notes. `read=None` means switched off. A record that breaks the contract fails its whole source, so nothing goes missing quietly.
+`Source(name, read, timeout)` in `collect.py`. `read()` returns a list of records, or raises `SourceError` with a reason that is safe to write into the notes. `read=None` means switched off. `read()` runs in its own thread. After `timeout` seconds the source counts as failed, with the reason `timed out`. A record that breaks the contract fails its whole source, so nothing goes missing quietly.
 
 | Field of a record | Meaning |
 |---|---|
 | `id` | Text that stays the same on every run |
 | `time`, `end` | Local time without a zone, such as `2026-03-02T08:30`. `end` is optional |
+| `all_day` | Optional. `true` for an event without hours |
 | `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
 | `title`, `text`, `link` | Text. Only a plain `https` link is written |
 

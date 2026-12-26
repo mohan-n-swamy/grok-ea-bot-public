@@ -14,5 +14,5 @@ SAMPLES = Path(__file__).resolve().parent / "samples"
 
 def run(vault: Vault, samples: Path, settings: Settings) -> route.Result:
     setup = load_setup(samples, settings.owner, datetime.now(settings.zone).replace(tzinfo=None))
-    sources = file_sources(lambda name: (samples / name).read_bytes(), settings.off)
+    sources = file_sources(lambda name: (samples / name).read_bytes(), settings.off, settings.timeout)
     return route.run(vault, sources, setup, settings, route.open_brain(settings))

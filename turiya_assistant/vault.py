@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -46,6 +47,28 @@ def _named_parts(path: Path) -> tuple[str, ...]:
             and parts[3:4] != ("..",)):
         return parts[2:]
     return parts
+
+
+def load_secret(path: Path, private: tuple[str, ...], what: str) -> str:
+    """A password or private address from a file that only its owner can open. The errors hold neither text nor path."""
+    vault = Vault(path.parent, private, what)
+    try:
+        vault._path(path.name)  # refuses a private folder
+        # Not through a link, and without waiting if it is a pipe. The checks are on the file that was opened.
+        fd = os.open(vault.root / path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except VaultError:
+        raise VaultError(f"the {what} file is a link, or is in a private folder") from None
+    except OSError:
+        raise VaultError(f"the {what} file is missing or could not be opened") from None
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise VaultError(f"the {what} file can be opened by others. Make it yours alone with chmod 600")
+        data = f.read(10_000)
+    try:
+        return data.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        raise VaultError(f"the {what} file is not text") from None
 
 
 class Vault:
@@ -110,8 +133,14 @@ class Vault:
             raise VaultError(f"{rel}: this is outside the {self.kind} folder")
         return path
 
-    def load(self, rel: str) -> bytes:
-        return self._path(rel).read_bytes()
+    def load(self, rel: str, limit: int = -1) -> bytes:
+        """The file, or its first `limit` bytes."""
+        with open(self._path(rel), "rb") as f:
+            return f.read(limit)
+
+    def changed(self, rel: str) -> float:
+        """When the file last changed, in seconds since 1970."""
+        return self._path(rel).stat().st_mtime
 
     def read(self, rel: str) -> bytes:
         """Like load(), but a file that is not there is empty."""
@@ -154,8 +183,8 @@ class Vault:
                 raise VaultError(f"{rel}: the x:{name} markers are damaged, so I left this note alone")
         return self._write(rel, data)
 
-    def notes(self) -> list[str]:
-        """Every Markdown note, without entering private folders, hidden folders or linked folders."""
+    def notes(self, endings: tuple[str, ...] = (".md",)) -> list[str]:
+        """Every Markdown note, or every file with one of these endings, without entering private folders, hidden folders or linked folders."""
         found, todo = [], [self.root]
         while todo:
             folder = todo.pop()
@@ -168,7 +197,7 @@ class Vault:
                         if entry.is_dir(follow_symlinks=False):
                             todo.append(path)
                         # A link is skipped without a look at where it leads.
-                        elif entry.name.endswith(".md") and entry.is_file(follow_symlinks=False):
+                        elif entry.name.endswith(endings) and entry.is_file(follow_symlinks=False):
                             rel = path.relative_to(self.root).as_posix()
                             try:
                                 self._path(rel)

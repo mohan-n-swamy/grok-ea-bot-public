@@ -31,8 +31,34 @@ names = ["Assistant"]
 # `turiya-assistant run` reads calendar.json, mail.json and chat.json from this folder, and never changes them. They
 # have the same form as the files in turiya_assistant/samples. A folder you marked private is not opened here either.
 # folder = "~/Turiya sources"
-# Sources you do not want: "calendar", "mail" or "chat".
+# Sources you do not want: "calendar", "mail", "chat" or "folder".
 off = []
+# Seconds each source may take. One that takes longer is marked "timed out", and the others go on.
+timeout = 15
+# How many days back mail and notes are read. The calendar is read this far back and ahead.
+days = 7
+
+# The sources below only read. Each is off until you take away the # signs.
+# Never write a password or a private address in this file. See docs/GOOGLE-SETUP.md.
+
+# [folder]
+# Folders of .md and .txt notes.
+# paths = ["~/Documents/Meeting notes"]
+
+# [calendar]
+# An exported .ics file:
+# file = "~/Downloads/work.ics"
+# Or the calendar's private web address, from TURIYA_CALENDAR_ADDRESS or from a file only you can open (chmod 600):
+# online = true
+# address_file = "~/.config/turiya-assistant/calendar-address"
+
+# [mail]
+# The password comes from TURIYA_IMAP_PASSWORD or from a file only you can open (chmod 600).
+# user = "alex@acme.example"
+# password_file = "~/.config/turiya-assistant/mail-password"
+# server = "imap.gmail.com"
+# port = 993
+# folder = "INBOX"
 
 [open_brain]
 # Optional, and the assistant is complete without it. No adapter ships yet, so true only shows
