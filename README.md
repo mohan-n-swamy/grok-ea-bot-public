@@ -1,5 +1,7 @@
 # Executive Assistant - Turiya version
 
+[![Start](https://github.com/mohan-n-swamy/grok-ea-bot-public/actions/workflows/start.yml/badge.svg)](https://github.com/mohan-n-swamy/grok-ea-bot-public/actions/workflows/start.yml)
+
 It reads your mail, calendar and chats, writes what matters into your own notes, and any AI you use can answer from them.
 
 **Today you can try the demo, or set it up on your own notes, calendar and mail, read-only.** WhatsApp is possible too. It is off unless you choose it, because the way to read it is unofficial and [your account could be restricted](docs/WHATSAPP-SETUP.md). None of these connections has been tested against a live Google or WhatsApp account.
