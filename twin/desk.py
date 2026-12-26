@@ -9,7 +9,7 @@ from .util import clean_title, iso, now, today, get_block, replace_block, write_
 LOG = logging.getLogger(__name__)
 
 FIELD = re.compile(r"\[(\w+)::\s*((?:\[\[[^\]]*\]\]|[^\]])*)\]")
-COMMENT = re.compile(r"<!--.*?-->")   # fields Mohan does not need to read (aid, rev, who, project, area, from, ref, dups) live in one HTML comment; FIELD finds them there too
+COMMENT = re.compile(r"<!--.*?-->")   # fields the owner does not need to read (aid, rev, who, project, area, from, ref, dups) live in one HTML comment; FIELD finds them there too
 NORM = lambda t: re.sub(r"[^a-z0-9]+", " ", re.sub(r"\]\]|\[\[|⚠|^confirm:", "", (t or "").lower())).strip()
 
 def open_match_key(text, direction, person=None):
@@ -44,7 +44,7 @@ def tidy(t):
 GMAIL_MARK = re.compile(r"(?i)\bGmail\s+[0-9a-f]{12,16}\b|#all/[0-9a-f]{12,16}|\b[0-9a-f]{16}\b")
 
 def display(t):
-    """What Mohan sees on a rendered action line. Stored text is unchanged. Strips stray Gmail thread ids and unmatched ]]."""
+    """What the owner sees on a rendered action line. Stored text is unchanged. Strips stray Gmail thread ids and unmatched ]]."""
     t = tidy(t)
     t = GMAIL_MARK.sub("", t)
     t = re.sub(r"\(\s*\)", "", t)
@@ -213,7 +213,7 @@ def link_stem(v):
     return m.group(1).strip() if m else None
 
 def write_back(con, a, box, conflicts, log):
-    """Tick in the daily note -> the source line Mohan wrote, only if it is unchanged (PRD item 6)."""
+    """Tick in the daily note -> the source line the owner wrote, only if it is unchanged (PRD item 6)."""
     if not a.get("note_path") or not a.get("line_text"):
         return
     p = config.VAULT / a["note_path"]
@@ -331,7 +331,7 @@ def area_link(a):
     return f"[[{config.AREAS[a['aor']][0].rsplit('/', 1)[-1][:-3]}|{a['aor']}]]"
 
 def fmt(a, chase=False, text=None, source=None):
-    """One task line (Mohan 27 Nov 2026: each distinct fact on its own bullet): the task and its due date on the checkbox line, the machine
+    """One task line (owner decision 27 Nov 2026: each distinct fact on its own bullet): the task and its due date on the checkbox line, the machine
     fields in one HTML comment at its end, and who / project / area / source / copies as nested bullets under it."""
     s = f"- [ ] {display(text if text is not None else a['text'])}"
     if a["due"]:
@@ -499,7 +499,7 @@ def _committed(note_path, line):
         return False
 
 def sweep(con, log):
-    """Remove closed lines Mohan wrote, 24h after closing, if unchanged since the store read them (F35, M13)."""
+    """Remove closed lines the owner wrote, 24h after closing, if unchanged since the store read them (F35, M13)."""
     cut = (now() - dt.timedelta(hours=config.SWEEP_AFTER_HOURS)).isoformat(timespec="seconds")
     n = 0
     rows = con.execute("SELECT * FROM actions WHERE status IN ('archived','superseded') AND note_path IS NOT NULL "
@@ -554,7 +554,7 @@ def run(log=print):
         store.heartbeat(con, "desk", True, "retry: file changed during sync"); return stats
     if config.JOURNAL_WRITES:
         write_note(path, text, log)
-    else:                                                    # EA owns the rest of the daily note (Mohan 2026-10-27)
+    else:                                                    # EA owns the rest of the daily note (owner decision 2026-10-27)
         from .util import write_handoff, apply_journal_blocks
         desk_body = get_block(text, "gtd-desk")
         stats["handoff_daily"] = str(write_handoff(f"daily-{d:%Y-%m-%d}.md", [("gtd-desk", desk_body)], f"{d:%Y-%m-%d}", log))

@@ -19,7 +19,7 @@ class OpenActionDups(unittest.TestCase):
             '---\ntype: daily\n---\n# day\n\n<!-- gtd-desk:start -->\n<!-- gtd-desk:end -->\n\n## Capture\n- [ ] \n')
         (v / "1.field/people/Ravi Kumar.md").write_text('---\ntype: person\n---\n# Ravi Kumar\n')
         os.environ.update(KNOWLEDGE_VAULT=str(v), GTD_TWIN_DATA=str(self.tmp / "data"),
-                          GTD_TWIN_ALERT_DIR=str(self.tmp / "bot-inbox-ea"))
+                          GTD_TWIN_ALERT_DIR=str(self.tmp / "bot-inbox-ea"), GTD_TWIN_TZ="UTC")
         os.environ.pop("GTD_TWIN_DRY", None)
         os.environ["GTD_TWIN_JOURNAL_WRITES"] = "1"
         sys.path.insert(0, str(ROOT))

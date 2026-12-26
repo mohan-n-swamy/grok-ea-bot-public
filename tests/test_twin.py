@@ -2,6 +2,7 @@
 Run: python3 -m unittest discover -s tests -v (42 tests)   (uses a temp vault and temp DB; never touches the real vault)"""
 import importlib, os, shutil, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -16,8 +17,9 @@ class T(unittest.TestCase):
         (v / "1.field/people/Ravi Kumar.md").write_text('---\ntype: person\nemail: "ravi@x.in"\n---\n# Ravi Kumar\n\n## About\n- me\n')
         (v / "1.field/meetings/20261001 - Old.md").write_text("# Old\n- [ ] Existing old task #task\n")
         (v / "9.restricted/secret.md").write_text("- [ ] private #task\n")
-        os.environ.update(KNOWLEDGE_VAULT=str(v), GTD_TWIN_DATA=str(self.tmp / "data"), GTD_TWIN_ALERT_DIR=str(self.tmp / "bot-inbox-ea"))
+        os.environ.update(KNOWLEDGE_VAULT=str(v), GTD_TWIN_DATA=str(self.tmp / "data"), GTD_TWIN_ALERT_DIR=str(self.tmp / "bot-inbox-ea"), GTD_TWIN_TZ="UTC")
         os.environ.pop("GTD_TWIN_DRY", None)
+        os.environ.pop("GTD_OWNER_NAME", None)           # the computer running the tests may set it
         os.environ["GTD_TWIN_JOURNAL_WRITES"] = "1"      # legacy tests exercise direct writes; EA mode tested below
         sys.path.insert(0, str(ROOT))
         import twin.config, twin.people, twin.util, twin.store, twin.scanner, twin.desk, twin.surfaces, twin.hygiene
@@ -30,8 +32,42 @@ class T(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
+    def test_owner_and_time_zone_come_from_the_environment(self):
+        import twin.config as c, twin.email_adapter as ea, twin.llm as llm, twin.util as u
+        with mock.patch.dict(os.environ, GTD_OWNER_NAME="Sam (Lee)", GTD_TWIN_TZ="Asia/Tokyo"):
+            importlib.reload(c); importlib.reload(u)
+        self.assertEqual((f"{u.now():%Z}", u.iso()[-6:]), ("JST", "+09:00"))
+        self.assertTrue(llm.junk_text("sam (lee) must approve the invoice"))
+        self.assertFalse(llm.junk_text("Owner must approve the invoice"))
+        with mock.patch.object(c, "OWNER", "Sam"):
+            self.assertFalse(llm.junk_text("Sample the new invoice layout"))
+        self.assertEqual(self.scanner.parse("Send it [owner:: [[Sam (Lee)]]] #task")[1], "mine")
+        seen = []
+        self._email_run(self._direct(), lambda prompt, **kw: seen.append(prompt))
+        self.assertIn("commitments for Sam (Lee) from ONE email", seen[0])
+        self.assertNotIn("<<", seen[0])
+        with mock.patch.dict(os.environ, GTD_TWIN_TZ="Mars/Base"), self.assertRaises(SystemExit):
+            importlib.reload(c); importlib.reload(u)
+
+    def test_a_blank_time_zone_means_this_computers_own(self):
+        import runpy, twin.config as c, twin.util as u
+        with mock.patch.dict(os.environ, GTD_TWIN_TZ=" "):
+            importlib.reload(c); importlib.reload(u)
+            runpy.run_path(str(ROOT / "bin" / "gtd-capture-digest.py"), run_name="digest")   # stops on a wrong zone
+        self.assertEqual(c.TZ_NAME, "")
+
+    def test_an_owner_name_set_on_this_computer_does_not_reach_the_tests(self):
+        with mock.patch.dict(os.environ, GTD_OWNER_NAME="Host Person"):
+            other = T("tearDown")
+            other.setUp()
+            try:
+                import twin.config as c
+                self.assertEqual(c.OWNER, "Owner")
+            finally:
+                other.tearDown()
+
     def test_ea_owns_journal_handoff_and_ticks_read(self):
-        """Mohan 2026-10-27: daily/weekly notes are written only by the EA; gtd-twin writes handoff files, reads ticks."""
+        """Owner decision 2026-10-27: daily/weekly notes are written only by the EA; gtd-twin writes handoff files, reads ticks."""
         import twin.config as c, twin.util as u
         area, week = self._area_week()
         c.JOURNAL_WRITES = False
@@ -61,7 +97,7 @@ class T(unittest.TestCase):
         self.assertIn("<!-- gtd-weekly-plan:start -->", wh); self.assertIn("<!-- gtd-weekly-review:start -->", wh)
         self.assertIn("Send the DPMO report", (self.v / "1.field/people/Ravi Kumar.md").read_text())   # people unchanged
         self.assertIn("Send the DPMO report", c.ALL_OPEN.read_text())
-        # EA pastes the block; Mohan ticks; gtd-twin applies the tick but leaves the note byte-identical
+        # EA pastes the block; the owner ticks; gtd-twin applies the tick but leaves the note byte-identical
         tick = ht.replace(f"- [ ] Send the DPMO report", "- [x] Send the DPMO report", 1)
         tick = "\n".join(l.replace("- [ ]", "- [x]", 1) if f"[aid:: {a2}]" in l else l for l in tick.split("\n"))
         day.write_text("# Today\n\n## Stay\nkeep me\n\n" + tick)
@@ -205,12 +241,12 @@ class T(unittest.TestCase):
         self.scanner.run(con, log=lambda *a: None)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM actions").fetchone()[0], 1)
 
-    def test_fence_refuses_private_and_cpo(self):
+    def test_fence_refuses_private_and_executive(self):
         import twin.util as u
         with self.assertRaises(RuntimeError):
             u.write_note(self.v / "9.restricted/x.md", "x", log=lambda *a: None)
         with self.assertRaises(RuntimeError):
-            u.write_note(self.v / "1.field/projects/work/CPO & Admin/CPO register/x.md", "x", log=lambda *a: None)
+            u.write_note(self.v / "1.field/projects/work/Executive & Admin/Executive register/x.md", "x", log=lambda *a: None)
 
     def test_saturated_block_stays_in_budget(self):
         con = self.store.connect()
@@ -220,10 +256,10 @@ class T(unittest.TestCase):
             self.store.add_action(con, f"Owed task {i}", "owed", "capture", person="Ravi Kumar", due="2026-01-01")
             self.store.add_action(con, f"Maybe task {i}", "owe", "gmail-work", status="provisional")
         for i in range(12):
-            con.execute("INSERT INTO meetings VALUES(?,?,?,?,?)", (f"e{i}", f"{self.desk.today()}T09:{i:02d}:00+05:30", f"M{i}", f"1.field/meetings/m{i}.md", "[]"))
+            con.execute("INSERT INTO meetings VALUES(?,?,?,?,?)", (f"e{i}", f"{self.desk.today()}T09:{i:02d}:00+00:00", f"M{i}", f"1.field/meetings/m{i}.md", "[]"))
         import datetime as dt
         for i in range(3):
-            con.execute("INSERT INTO meetings VALUES(?,?,?,?,?)", (f"t{i}", f"{self.desk.today() + dt.timedelta(days=1)}T10:{i:02d}:00+05:30", f"T{i}", f"1.field/meetings/t{i}.md", "[]"))
+            con.execute("INSERT INTO meetings VALUES(?,?,?,?,?)", (f"t{i}", f"{self.desk.today() + dt.timedelta(days=1)}T10:{i:02d}:00+00:00", f"T{i}", f"1.field/meetings/t{i}.md", "[]"))
         con.commit()
         self.desk.run(log=lambda *a: None)
         b = self.desk.get_block(self.desk.daily_path(self.desk.today()).read_text(), "gtd-desk").strip().split("\n")
@@ -287,13 +323,13 @@ class T(unittest.TestCase):
         aid, p = self._ticked_note("Book the cab")
         orig = self.desk.render
         def sneaky(*a, **k):
-            p.write_text(p.read_text() + "\nMohan typed this during the sync\n"); return orig(*a, **k)
+            p.write_text(p.read_text() + "\nOwner typed this during the sync\n"); return orig(*a, **k)
         self.desk.render = sneaky
         try:
             self.desk.run(log=lambda *a: None)
         finally:
             self.desk.render = orig
-        self.assertIn("Mohan typed this during the sync", p.read_text())
+        self.assertIn("Owner typed this during the sync", p.read_text())
         self.assertEqual(self.store.get(self.store.connect(), aid)["status"], "archived")
 
     def test_sweep_needs_committed_line(self):
@@ -301,7 +337,7 @@ class T(unittest.TestCase):
         f = self.v / "1.field/meetings/20261001 - Old.md"
         f.write_text(f.read_text() + "- [ ] Send the deck #task\n"); self.scanner.run(con, log=lambda *a: None)
         f.write_text(f.read_text().replace("- [ ] Send the deck", "- [x] Send the deck")); self.scanner.run(con, log=lambda *a: None)
-        con.execute("UPDATE actions SET closed_at='2000-01-01T00:00:00+05:30'"); con.commit()
+        con.execute("UPDATE actions SET closed_at='2000-01-01T00:00:00+00:00'"); con.commit()
         self.desk._committed = lambda *a: False
         self.assertEqual(self.desk.sweep(con, log=lambda *a: None), 0)
         self.assertIn("Send the deck", f.read_text())
@@ -348,7 +384,7 @@ class T(unittest.TestCase):
         import datetime as dt
         con = self.store.connect()
         self.store.add_action(con, "Future task", "mine", "capture", due=str(self.desk.today() + dt.timedelta(days=10)))
-        con.execute("INSERT INTO meetings VALUES(?,?,?,?,?)", ("t9", f"{self.desk.today() + dt.timedelta(days=1)}T10:00:00+05:30", "Tomorrow sync", "1.field/meetings/t9.md", "[]"))
+        con.execute("INSERT INTO meetings VALUES(?,?,?,?,?)", ("t9", f"{self.desk.today() + dt.timedelta(days=1)}T10:00:00+00:00", "Tomorrow sync", "1.field/meetings/t9.md", "[]"))
         con.commit()
         self.desk.run(log=lambda *a: None)
         b = self.desk.get_block(self.desk.daily_path(self.desk.today()).read_text(), "gtd-desk")
@@ -422,8 +458,8 @@ class T(unittest.TestCase):
         sh.copy(ROOT / "specs/002-knowledge_garden-operating-loop/templates/Meeting.md", self.v / "4.reference/templates/Meeting.md")
         con = self.store.connect(); self.store.add_action(con, "Share the deck", "owe", "capture", person="Ravi Kumar"); con.commit()
         d = self.desk.today()
-        evs = [{"id": "ev1", "summary": "Ravi 1:1", "start": {"dateTime": f"{d}T11:00:00+05:30"}, "attendees": [{"email": "ravi@x.in"}, {"email": "me", "self": True}]},
-               {"id": "ev2", "summary": "Out of office", "eventType": "outOfOffice", "start": {"dateTime": f"{d}T09:00:00+05:30"}}]
+        evs = [{"id": "ev1", "summary": "Ravi 1:1", "start": {"dateTime": f"{d}T11:00:00+00:00"}, "attendees": [{"email": "ravi@x.in"}, {"email": "me", "self": True}]},
+               {"id": "ev2", "summary": "Out of office", "eventType": "outOfOffice", "start": {"dateTime": f"{d}T09:00:00+00:00"}}]
         class MP:
             should_capture = staticmethod(lambda ev: (True, ""))
             filename_for = staticmethod(lambda ev: f"{ev['start']['dateTime'][:10].replace('-', '')} - {ev['summary']}.md")
@@ -573,10 +609,10 @@ class T(unittest.TestCase):
         self.assertEqual((st["quarantined"], st.get("gone"), st["state"]), (0, 1, "green"))
         self.assertEqual(con.execute("SELECT verdict FROM source_items WHERE native_id='gone1'").fetchone()[0], "gone")
 
-    def test_fallback_kept_when_mohan_acted_or_recovery_empty(self):
+    def test_fallback_kept_when_owner_acted_or_recovery_empty(self):
         self._email_run(self._direct(), self._fm([]))
         con = self.store.connect(); fb = con.execute("SELECT aid FROM actions").fetchone()[0]
-        self.store.transition(con, fb, 1, kind="confirmed", status="active", review=None); con.commit()   # Mohan confirmed it
+        self.store.transition(con, fb, 1, kind="confirmed", status="active", review=None); con.commit()   # the owner confirmed it
         self._email_run(self._direct(), self._fm(['{"actions": []}']))
         con = self.store.connect()
         self.assertEqual(self.store.get(con, fb)["status"], "active")
@@ -660,7 +696,7 @@ class T(unittest.TestCase):
             area.write_text(area.read_text().replace("- [ ] Close the DPMO", "- [x] Close the DPMO"))
             week.write_text(week.read_text().replace("- [ ] Draft the QA memo", "- [x] Draft the QA memo"))
             person.write_text(person.read_text().replace("- [ ] Send Ravi the deck", "- [x] Send Ravi the deck"))
-            ao = self.v / "-1.atlas/All open.md"; ao.write_text(ao.read_text() + "\nMohan typed this mid-sync\n")
+            ao = self.v / "-1.atlas/All open.md"; ao.write_text(ao.read_text() + "\nOwner typed this mid-sync\n")
             return orig(c)
         h.run = tick_mid_sync
         try:
@@ -668,7 +704,7 @@ class T(unittest.TestCase):
         finally:
             h.run = orig
         self.assertEqual(len(st.get("retry_notes", [])), 4)
-        self.assertIn("Mohan typed this mid-sync", (self.v / "-1.atlas/All open.md").read_text())
+        self.assertIn("Owner typed this mid-sync", (self.v / "-1.atlas/All open.md").read_text())
         self.assertIn("- [x] Close the DPMO", area.read_text())
         self.assertIn("- [x] Draft the QA memo", week.read_text())
         self.assertIn("- [x] Send Ravi the deck", person.read_text())
@@ -796,9 +832,9 @@ class T(unittest.TestCase):
         import twin.email_adapter as e
         importlib.reload(e)
         meta = {"from": "Support Mail <support@x.in>", "to": "operator@ops.example.org", "cc": "", "labels": [],
-                "subject": "Ticket Updated - [Difficult Vein] BLR1004180"}
+                "subject": "Ticket Updated - [Sample Alert] LOC-01"}
         self.assertEqual(e.triage(meta)[0], "ignore")
-        self.assertEqual(e.triage(dict(meta, subject="#3925194 - [Citrate Vial Required] BLR"))[0], "ignore")
+        self.assertEqual(e.triage(dict(meta, subject="#100042 - [Sample Check] LOC"))[0], "ignore")
 
     def test_to_confirm_in_area_and_person_ticks_confirm(self):
         area, week = self._area_week()
@@ -819,13 +855,13 @@ class T(unittest.TestCase):
 
     def test_junk_text_rejected_and_retired(self):
         import twin.llm as llm, twin.hygiene as h
-        for t in ("None", "N/A", "  - ", "Call Ravi", "Mohan must approve the invoice", "mohan should not be late"):
+        for t in ("None", "N/A", "  - ", "Call Ravi", "Owner must approve the invoice", "owner should not be late"):
             self.assertIsNotNone(llm.shape_error({"actions": [{"text": t, "direction": "owe"}]}), t)
         self.assertIsNone(llm.shape_error({"actions": [{"text": "Approve the trainer invoice", "direction": "owe"}]}))
         con = self.store.connect()
         j, _ = self.store.add_action(con, "None", "owe", "gmail-work", status="provisional", source_ref=f"gmail:t:{self._gid(1)}")
         ok, _ = self.store.add_action(con, "Approve the trainer invoice", "owe", "gmail-work", status="provisional", source_ref=f"gmail:t2:{self._gid(1)}")
-        cap, _ = self.store.add_action(con, "Gym", "mine", "capture")                     # Mohan's own captures are never judged
+        cap, _ = self.store.add_action(con, "Gym", "mine", "capture")                     # the owner's own captures are never judged
         con.commit()
         self.assertEqual(h.run(con)["junk"], 1)
         self.assertEqual([self.store.get(con, x)["status"] for x in (j, ok, cap)], ["superseded", "provisional", "active"])
@@ -876,7 +912,7 @@ class T(unittest.TestCase):
         self.assertNotIn("people-actions", t); self.assertIn("<!-- gtd-people:start -->", t); self.assertIn("<!-- gtd-weekly-review:end -->", t)
 
 
-    # ---- readable notes (Mohan 27 Nov 2026): each distinct fact on its own bullet, machine fields hidden ----
+    # ---- readable notes (owner decision 27 Nov 2026): each distinct fact on its own bullet, machine fields hidden ----
     def _visible(self, s):
         import re
         return re.sub(r"(?s)<!--.*?-->", "", s)
@@ -1030,7 +1066,7 @@ class T(unittest.TestCase):
     def test_display_strips_gmail_ids_and_mid_line_brackets(self):
         from twin.desk import display, tidy
         self.assertEqual(display("Follow up on the invoice (Gmail 0123456789abcdef)"), "Follow up on the invoice")
-        self.assertEqual(display("Ping (due 18:00 IST, Gmail fedcba9876543210)"), "Ping (due 18:00 IST)")
+        self.assertEqual(display("Ping (due 18:00 UTC, Gmail fedcba9876543210)"), "Ping (due 18:00 UTC)")
         self.assertEqual(display("Thread #all/0123456789abcdef next"), "Thread next")
         self.assertEqual(display("Bare 0123456789abcdef id"), "Bare id")
         self.assertEqual(display("Send the sheet back to [[Alex]] ]] (no mail yet)"),

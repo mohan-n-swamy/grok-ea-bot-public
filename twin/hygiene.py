@@ -1,4 +1,4 @@
-"""Clarify hygiene (Mohan 2026-10-25 22:54 IST, "Do all of it"). Runs in every sync before render.
+"""Clarify hygiene (owner decision 2026-10-25). Runs in every sync before render.
 
 Retire = status 'superseded' with a 'retired:*' or 'merged:*' resolution: kept in the store, recoverable with
 `store.transition(..., status='provisional')`, never deleted. Only untouched suggestions (provisional, rev 1) are touched.

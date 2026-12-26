@@ -31,7 +31,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 |---|---|
 | The notes are plain Markdown and work without Obsidian | The four outputs are built with no other program |
 | It changes only what is between its `x:NAME` markers | Text around the markers stays the same, byte for byte |
-| It never opens a private folder (`private`, `0.capture`, and any you add with `--private`) | A trace of every file and folder the command opens |
+| It never opens a private folder (`private` and `0.capture` unless you drop them, your own list, and any you add with `--private`) | A trace of every file and folder the command opens, and chains of links that pass through a private folder |
 | If one source fails, the others finish | The daily note says "not loaded since HH:MM" |
 | Running it twice changes nothing | Bytes and modification times are compared |
 | It sends nothing | A scan of the whole repo for send calls, and a list of allowed imports |
@@ -43,7 +43,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 | # | Part | Status |
 |---|---|---|
 | 1 | Demo and offline `ask` | **Built** |
-| 2 | Settings file: folders, private folders, time zone, working hours, bot names | Not built |
+| 2 | Settings file: folders, private folders, time zone, working hours, bot names | **Built**. Parts 3 and 6 will use the hours and bot names |
 | 3 | Route: runs the five steps, with each source optional | Not built |
 | 4 | Real sources: folder, calendar, Gmail | Not built |
 | 5 | Filing in a real notes folder, with an archive | Not built |
@@ -56,9 +56,9 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 
 - The rules for requests, promises and dates are simple and English only. They miss things.
 - The label "Contains instructions aimed at an AI" is a hint and can miss some wording. Safety does not depend on it: no code here can act on a message.
-- Sample times have no time zone.
+- Times in the sample data have no time zone. They are read as local time.
 - A to-do disappears from the list when its message is no longer in the source. The archive in part 5 fixes this.
-- `--private` must be given on each run until the settings file exists.
+- On Python 3.9 and 3.10 the settings file must be JSON.
 
 ## 7. Not in the first version
 

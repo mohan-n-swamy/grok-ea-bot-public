@@ -6,7 +6,7 @@ def _stamp(job, kind):
     return config.DATA / f"alert-{job}-{kind[:20].replace(' ', '_')}"
 
 def alert(job, msg, every_s=6 * 3600, kind=None):
-    """A failing run alerts Mohan's EA: a new note in the EA bot-inbox (config.ALERT_DIR), plus a macOS banner on a Mac.
+    """A failing run alerts the owner's EA: a new note in the EA bot-inbox (config.ALERT_DIR), plus a macOS banner on a Mac.
     At most once per every_s per job and kind while the failure lasts; the heartbeat records every run.
     Returns the note path when one was written, else None."""
     import time
@@ -26,7 +26,7 @@ def alert(job, msg, every_s=6 * 3600, kind=None):
         note = config.ALERT_DIR / f"gtd-twin-alert-{job}-{t:%Y%m%dT%H%M%S}.md"
         note.write_text("---\ntype: alert\nsource: gtd-twin\n"
                         f"job: {job}\nkind: {kind}\nseverity: red\nts: {t.isoformat(timespec='seconds')}\n---\n"
-                        f"# gtd-twin {job} failed ({t:%d %b %H:%M} IST)\n\n{msg}\n\n"
+                        f"# gtd-twin {job} failed ({t:%d %b %H:%M %Z})\n\n{msg}\n\n"
                         "Heartbeat: `heartbeats` table in ~/.local/share/gtd-twin/actions.db (ok=0), "
                         f"~/.local/state/ops-heartbeat/gtd-twin-{job}.json (fail). The unit exits 1 on every failing run.\n"
                         f"Repeats at most every {every_s // 3600} h while the failure lasts; a 'cleared' note follows recovery.\n")
@@ -60,7 +60,7 @@ def alert_clear(job, msg, kinds=("llm_down",)):
         config.ALERT_DIR.mkdir(parents=True, exist_ok=True)
         note = config.ALERT_DIR / f"gtd-twin-alert-{job}-{t:%Y%m%dT%H%M%S}-cleared.md"
         note.write_text(f"---\ntype: alert\nsource: gtd-twin\njob: {job}\nseverity: cleared\nts: {t.isoformat(timespec='seconds')}\n---\n"
-                        f"# gtd-twin {job} healthy again ({t:%d %b %H:%M} IST)\n\n{msg}\n")
+                        f"# gtd-twin {job} healthy again ({t:%d %b %H:%M %Z})\n\n{msg}\n")
         os.chmod(note, 0o600)
         return note
     except OSError:

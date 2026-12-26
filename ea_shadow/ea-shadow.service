@@ -1,5 +1,5 @@
 [Unit]
-Description=Mohan EA dormant shadow preflight (expected BLOCKED)
+Description=Owner EA dormant shadow preflight (expected BLOCKED)
 
 [Service]
 Type=oneshot

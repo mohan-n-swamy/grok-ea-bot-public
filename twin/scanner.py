@@ -49,7 +49,7 @@ def parse(body):
         person = people.by_name(m.group(1))
     if not person:
         m = re.search(r"\[(?:owner|delegate)::\s*\[\[([^\]|]+)", body)
-        if m and m.group(1).strip().lower() != "mohan":
+        if m and m.group(1).strip().lower() != config.OWNER.lower():
             person = people.by_name(m.group(1))
     owed = "#status/delegated" in body or "#status/waiting" in body or bool(re.search(r"\[delegate::", body))
     due = (re.search(r"\[due::\s*(\d{4}-\d{2}-\d{2})", body) or [None, None])[1]
@@ -79,7 +79,7 @@ def run(con=None, log=print, skip_paths=()):
     golive = store.watermark(con, "scanner")[:10]
 
     def edited_legacy(r, body, due):
-        # F24: an inventoried line Mohan later edits stays uncaptured unless its due date is on or after go-live
+        # F24: an inventoried line the owner later edits stays uncaptured unless its due date is on or after go-live
         nt = norm_text(body)
         similar = any(t and (t in nt or nt in t or difflib.SequenceMatcher(None, nt, t).ratio() >= 0.7) for t in inv_text.get(r, []))
         return similar and not (due and due >= golive)

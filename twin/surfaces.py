@@ -1,9 +1,9 @@
-"""Vault surfaces beyond the daily note (Mohan 2026-10-25 21:40 IST): area (AOR) notes and the weekly note.
+"""Vault surfaces beyond the daily note (owner decision 2026-10-25): area (AOR) notes and the weekly note.
 
 Same rules as the daily block: marker-bounded, atomic writes, every action line carries [aid::] [rev::] (in a hidden HTML comment since 27 Nov 2026) so a tick
 or edit made here syncs back through desk.apply_edits. Links: each line links its person, project and area; each
 block links back to today's daily note and [[All open]]. Provisional (Clarify) items appear only in the daily
-note and All open, never here. CPO notes are fenced by util.write_note and are not listed in config.AREAS.
+note and All open, never here. Executive notes are fenced by util.write_note and are not listed in config.AREAS.
 """
 import datetime as dt
 from . import config, store
@@ -93,7 +93,7 @@ def render_areas(con, log):
     return n
 
 def render_weekly(con, log):
-    """Weekly note for the current ISO week, only if it exists (created from the template by Mohan's flow)."""
+    """Weekly note for the current ISO week, only if it exists (created from the template by the owner's flow)."""
     d = today(); p = weekly_path(d)
     if not p.exists() and config.JOURNAL_WRITES:
         return 0
@@ -122,7 +122,7 @@ def render_weekly(con, log):
     pc += [f"### To confirm, due this week ({len(tbc)}) — [x] confirm, [-] reject"] + ([desk.confirm_line(a) for a in tbc[:cap]] or ["- nothing to confirm"])
     if len(tbc) > cap:
         pc.append(f"- {len(tbc) - cap} more in [[All open]]")
-    if not config.JOURNAL_WRITES:        # EA owns the rest of the weekly note (Mohan 2026-10-27)
+    if not config.JOURNAL_WRITES:        # EA owns the rest of the weekly note (owner decision 2026-10-27)
         from .util import write_handoff, apply_journal_blocks
         blocks = [("gtd-weekly-review", "\n".join(rv)), ("gtd-weekly-plan", "\n".join(pc))]
         write_handoff(f"weekly-{p.stem}.md", blocks, p.stem, log)

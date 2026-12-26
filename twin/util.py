@@ -1,9 +1,9 @@
 import datetime as _dt, difflib, hashlib, os, re, tempfile
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from turiya_assistant.clock import zone_or_system
 from . import config
 
-TZ = ZoneInfo(config.TZ_NAME)
+TZ = zone_or_system(config.TZ_NAME)
 
 def now():
     return _dt.datetime.now(TZ)
@@ -56,17 +56,17 @@ def excluded(relpath):
         return True
     if relpath.startswith("4.reference/") or (relpath.startswith("-1.atlas/") and relpath != "-1.atlas/All open.md"):
         return True
-    return relpath.startswith(config.EXCLUDED_PREFIXES) or "cpo-watch" in relpath
+    return relpath.startswith(config.EXCLUDED_PREFIXES) or "executive-watch" in relpath
 
-SKIPPED = []   # notes whose render was skipped because Mohan edited them during the sync (retried next run)
+SKIPPED = []   # notes whose render was skipped because the owner edited them during the sync (retried next run)
 
 def write_note(path, text, log=print, expect=None):
     """Atomic vault write. In dry-run, print a short diff and write nothing.
-    expect: the exact text the sync read (and applied ticks from). If the file now differs, Mohan edited it
-    mid-sync: write nothing, so his tick survives and is applied on the next run (same guard as the daily note)."""
+    expect: the exact text the sync read (and applied ticks from). If the file now differs, the owner edited it
+    mid-sync: write nothing, so their tick survives and is applied on the next run (same guard as the daily note)."""
     path = Path(path)
     if journal(path):
-        log(f"{rel(path)} is owned by Mohan's EA; not written (see handoff/)")
+        log(f"{rel(path)} is owned by the owner's EA; not written (see handoff/)")
         return False
     old = path.read_text(encoding="utf-8") if path.exists() else ""
     if expect is not None and old != expect:
@@ -97,7 +97,7 @@ def journal(path):
 
 def write_handoff(name, blocks, note, log=print):
     """Write rendered blocks for the EA: one file per day/week under config.HANDOFF. blocks: [(marker, body)]."""
-    out = [f"%% gtd-twin handoff for [[{note}]], {now():%Y-%m-%d %H:%M} IST. Paste each block between its markers in that note. %%"]
+    out = [f"%% gtd-twin handoff for [[{note}]], {now():%Y-%m-%d %H:%M %Z}. Paste each block between its markers in that note. %%"]
     for m, body in blocks:
         s, e = (x.format(name=m) for x in MARK)
         out += ["", s, body.rstrip("\n"), e]
