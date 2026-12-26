@@ -92,11 +92,13 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 
 ### The door: `boot`, `ask` and `capture`
 
+The command needs Python 3.9 or newer on Linux or macOS (POSIX), because it locks with `fcntl`. Windows is not supported.
+
 `boot` reads `To-do.md`, `Inbox.md`, one note in `Briefs`, one in `Daily`, and `status.json`. It never opens a source or `state.json`, and it follows no links. A note that cannot be read is named in its place as "Not shown", and the other parts go on.
 
 | Part of `boot` | What is in it |
 |---|---|
-| `sources` | The last run, and each source. One that failed, or did not load today, is "not loaded since HH:MM" and comes first |
+| `sources` | The last run, and each source. One that failed, or did not load today, is "not loaded since HH:MM", or "not loaded yet" if it never worked, and comes first. A damaged status file is said, apart from a missing one |
 | `todos` | Open boxes in `To-do.md`, also your own: `Late`, `Due in the next 7 days`, then `Later, or no date`. Dates are compared with today and not with the last run |
 | `brief` | The brief of today, or the newest before it with "NOT from today". Without what is due or waited for, which is in `todos` |
 | `daily` | The daily note, chosen in the same way, with your own lines. Without the meetings if the brief of that day has them |
@@ -104,7 +106,7 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 
 A row has at most 300 characters. The parts take turns adding one row until `--max-chars` (2,000 to 50,000, default 8,000) is reached. The limit counts characters of the whole output, in text and in JSON.
 
-`--json` prints `version` (1), `now`, `today`, `notice`, `stale_sources` (names), `sections` and `how`. Each section has `name`, `title`, `see` (where the rest is), `rows` (each with `group` and `text`) and `left_out` (a count).
+`--json` prints `version` (1), `now`, `today`, `notice`, `stale_sources` (names; if they do not fit, the last entry is "and N more"), `sections` and `how`. Each section has `name`, `title`, `see` (where the rest is), `rows` (each with `group` and `text`) and `left_out` (a count).
 
 `capture` adds one row at the end of the `x:capture` block in `Inbox.md`:
 
@@ -114,7 +116,7 @@ The first time is local, the second is UTC. The ID is made from the UTC date, wo
 
 ### Markers and the archive
 
-Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief`, `archive` and `capture` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
+Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief`, `archive` and `capture` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1` from `run`, or an error and exit code `2` from `capture`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
 
 `Archive/YYYY-MM.md` gets the rows that leave `To-do.md` and the "Mail, meetings and chats" of a person, under the day they were archived. The month is the one of the run.
 

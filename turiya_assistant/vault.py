@@ -302,8 +302,10 @@ class Vault:
                 return first, last
         raise VaultError(f"{rel}: the x:{name} markers are damaged, so I left this note alone")
 
-    def block(self, rel: str, name: str) -> str:
+    def block(self, rel: str, name: str, no_links: bool = False) -> str:
         """The text between these markers now, or nothing. Bytes that are not UTF-8 survive the way back."""
+        if no_links:
+            self._no_links(rel)
         data = self.read(rel)
         span = self._span(rel, data, name)
         return data[slice(*span)].decode("utf-8", "surrogateescape") if span else ""
@@ -453,6 +455,9 @@ class Vault:
         os.chmod(path.parent, 0o700)
         fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise VaultError(f"{LOCK}: this is not a file, so I will not use it")
+            os.fchmod(fd, 0o600)  # also one that was there already, open to others
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
         finally:

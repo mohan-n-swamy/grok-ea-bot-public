@@ -11,7 +11,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 
 from . import file
-from .answer import readable
+from .answer import readable, short_row
 from .route import FAILED, OFF, OK
 from .text import JOINERS, clean, cut, file_name, quote
 from .understand import AIMED_AT_AI
@@ -55,10 +55,7 @@ def _lines(text: str):
 
 def _row(line: str, group: str = "", before: str = "") -> dict:
     """One row, cut to size. The label on text aimed at an AI is kept."""
-    text = before + readable(cut(line, LONGEST))
-    if len(text) > ROW and file.FLAG in text:
-        text = cut(text.replace(file.FLAG, ""), ROW - len(file.FLAG)) + file.FLAG
-    return {"group": group, "text": cut(text, ROW)}
+    return {"group": group, "text": short_row(before + readable(cut(line, LONGEST)), ROW)}
 
 
 def _section(name: str, title: str, see: str, rows: Callable[[], list[dict]], empty: str) -> dict:
@@ -148,7 +145,10 @@ def _health(vault: Vault, now: datetime) -> tuple[list[dict], list[str]]:
     """The lines about the last run and its sources, those with a problem first, and the names of the stale ones."""
     status = vault.load_own(STATUS)
     if not status:
-        return [], []
+        try:
+            vault.changed(STATUS)
+        except FileNotFoundError:
+            return [], []
     try:
         ran = f"Last run: {_since(status['run_at'], now)}" + ("" if status["ok"] is True else ". A step FAILED")
         sources = [(name, *_source(name, entry, now)) for name, entry in sorted(status["sources"].items())]
@@ -187,6 +187,13 @@ def _fit(bundle: dict, render: Callable[[dict], str], limit: int) -> str:
     for part, rows in waiting:
         part["rows"], part["left_out"] = [], part["left_out"] + len(rows)
     out = render(bundle)
+    # Long names of stale sources can fill a small JSON briefing before it has a row. Then some are only counted.
+    names = bundle["stale_sources"]
+    kept = list(names)
+    while len(out) > limit and kept:
+        kept.pop()
+        bundle["stale_sources"] = [*kept, f"and {len(names) - len(kept)} more"]
+        out = render(bundle)
     while waiting:
         still = []
         for part, rows in waiting:
@@ -206,6 +213,8 @@ def _fit(bundle: dict, render: Callable[[dict], str], limit: int) -> str:
 
 def boot(vault: Vault, now: datetime, limit: int = MAX_CHARS, render: Callable[[dict], str] = as_text) -> tuple[str, bool]:
     """The briefing, and if there was anything to brief about. `now` has a time zone."""
+    if not LEAST <= limit <= MOST:
+        raise ValueError(f"limit must be from {LEAST} to {MOST}")
     today = now.date()
     brief, brief_day = _latest(vault, "Briefs", today)
     daily, daily_day = _latest(vault, "Daily", today)
@@ -222,16 +231,25 @@ def boot(vault: Vault, now: datetime, limit: int = MAX_CHARS, render: Callable[[
         return [_row(line) for line in rows[:NEWEST]]
 
     inbox = {"left_out": 0}
-    # Meetings are in the brief of the same day, and so is what is due, which the to-do list knows better.
-    seen = ("Sources", "Calendar") if brief_day and brief_day == daily_day else ("Sources",)
+    brief_read = False
+
+    def brief_rows() -> list[dict]:
+        nonlocal brief_read
+        rows = _note_rows(vault, brief, (file.DUE, file.WAITING, "Missing today"))
+        brief_read = True
+        return rows
+
+    def daily_rows() -> list[dict]:
+        # Meetings are in the brief of the same day, but only if that brief could be read.
+        same = brief_read and brief_day and brief_day == daily_day
+        return _note_rows(vault, daily, ("Sources", "Calendar") if same else ("Sources",))
+
     sections = [
         _section("sources", "Sources", "turiya-assistant status", health,
                  "There is no status yet, so it is not known how fresh these notes are."),
         _section("todos", "Open to-dos", file.TODO, lambda: _todos(vault, today), "Nothing open."),
-        _section("brief", _dated("Morning brief", brief_day, today), brief,
-                 lambda: _note_rows(vault, brief, (file.DUE, file.WAITING, "Missing today")), "There is no brief yet."),
-        _section("daily", _dated("Daily note", daily_day, today), daily,
-                 lambda: _note_rows(vault, daily, seen), "Nothing to show."),
+        _section("brief", _dated("Morning brief", brief_day, today), brief, brief_rows, "There is no brief yet."),
+        _section("daily", _dated("Daily note", daily_day, today), daily, daily_rows, "Nothing to show."),
         _section("captures", "Newest captures", INBOX, captures, "Nothing captured yet.")]
     sections[-1]["left_out"] = inbox["left_out"]
     there = bool(brief_day or daily_day or inbox["left_out"]) or any(
@@ -264,13 +282,14 @@ def capture(vault: Vault, text: str, now: datetime, person: str | None = None, t
     name = file_name(person) if person is not None else ""  # as in the person's note, so `ask` finds both
     instant = now.astimezone(timezone.utc)
     key = "c-" + hashlib.sha256(json.dumps([f"{instant:%Y-%m-%d}", words, name, tag]).encode()).hexdigest()[:10]
-    flag = file.FLAG if any(AIMED_AT_AI.search(t) for t in (words, name, re.sub(r"[\W_]+", " ", tag or ""))) else ""
+    spaced = [re.sub(r"[\W_]+", " ", t) for t in (name, tag or "")]  # an order can be written_like_this
+    flag = file.FLAG if any(AIMED_AT_AI.search(t) for t in (words, name, *spaced)) else ""
     parts = [f"{now:%Y-%m-%d %H:%M}", name and f"about {name}", tag and f"#{tag}", quote(words, MAX_CAPTURE) + flag]
     row = f"- {' · '.join(filter(None, parts))} ({instant:%Y-%m-%dT%H:%M:%SZ}) ^{key}"
     head = ("# Inbox\n\nThoughts saved with `turiya-assistant capture`. Each new one goes at the end, and the others stay "
             "as they are.\n")
     with vault.lock():
-        if re.search(rf"\^{key}\s*$", vault.block(INBOX, "capture"), re.M):
+        if re.search(rf"\^{key}\s*$", vault.block(INBOX, "capture", no_links=True), re.M):
             return key, False
         vault.add_rows(INBOX, "capture", head, row)
     return key, True

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from dataclasses import replace
 from datetime import datetime
@@ -186,16 +187,19 @@ def _capture(args) -> int:
     if text is None and sys.stdin.isatty():
         raise VaultError("Nothing was saved: there is no text.")
     if text in (None, "-"):  # a little more than fits, to see if there is too much
-        text = sys.stdin.buffer.read(4 * door.MAX_CAPTURE + 1).decode("utf-8", "surrogateescape").rstrip("\r\n")
+        # One line end is taken off, and even then what was cut short is still too long, so nothing is lost quietly.
+        text = sys.stdin.buffer.read(4 * door.MAX_CAPTURE + 3).decode("utf-8", "surrogateescape")
+        text = re.sub(r"\r?\n\Z", "", text)
     key, new = door.capture(vault, text, datetime.now(chosen.zone), args.person, args.tag)
     print(f"Saved in {door.INBOX} as ^{key}" if new else f"Already saved today in {door.INBOX} as ^{key}. Nothing was added.")
     return 0
 
 
 def _size(value: str) -> int:
-    if not value.isascii() or not value.isdigit() or not door.LEAST <= int(value[:9]) <= door.MOST:
-        raise argparse.ArgumentTypeError(f"give a whole number from {door.LEAST} to {door.MOST}")
-    return int(value)
+    digits = value.lstrip("0") or "0"
+    if value.isascii() and value.isdigit() and len(digits) <= len(str(door.MOST)) and door.LEAST <= int(digits) <= door.MOST:
+        return int(digits)
+    raise argparse.ArgumentTypeError(f"give a whole number from {door.LEAST} to {door.MOST}")
 
 
 def main(argv: list[str] | None = None) -> int:

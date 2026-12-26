@@ -6,7 +6,7 @@ It reads your mail, calendar and chats, writes what matters into your own notes,
 
 ## Try it
 
-You need Python 3.9 or newer. There is no login, AI, network, Obsidian or Open Brain.
+You need Python 3.9 or newer, on Linux or macOS. There is no login, AI, network, Obsidian or Open Brain.
 
 ```bash
 git clone https://github.com/mohan-n-swamy/grok-ea-bot-public.git

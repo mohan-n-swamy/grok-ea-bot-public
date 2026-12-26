@@ -34,7 +34,7 @@ They move to a monthly note, such as `Archive/2026-03.md`, when their message is
 Yes. It never opens folders named `private` or `0.capture`. Add your own in the settings file or with `--private NAME`. Only `include_default_private = false` in the settings file drops the two built-in names. A link that passes through a private folder is refused as well, and the notes never link into one.
 
 **Do I need Obsidian, Open Brain or a particular AI?**
-No. You need Python 3.9 or newer.
+No. You need Python 3.9 or newer, on Linux or macOS.
 
 **How do I use it with Grok, Claude, Gemini or ChatGPT?**
 Copy the short text from the page for your AI: [Grok](bots/grok.md), [Claude](bots/claude.md), [Gemini](bots/gemini.md) or [ChatGPT](bots/chatgpt.md). It asks the AI to start with `turiya-assistant boot`, look things up with `ask` and save your thoughts with `capture`. In a browser, an AI cannot run these commands, so you run them and paste the output.

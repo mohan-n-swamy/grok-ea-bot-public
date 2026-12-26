@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from .file import FLAG
 from .text import clean, cut, fold
 from .vault import ARCHIVE, Vault, VaultError
 
@@ -38,7 +39,14 @@ def readable(line: str) -> str:
     """A note line for the terminal: no list mark or ID, and no links, since they only work inside the note."""
     # An escaped bracket is somebody's text and starts no link. Else a "](" in a quote could take its end away.
     line = re.sub(r"(?<!\\)\[((?:\\.|[^\]\\])*)\]\((?:<[^>]*>|[^)]*)\)", r"\1", line)
-    return re.sub(r"^\s*[-*] (?:\[.\] )?|\s*\^[cti]-[0-9a-f]+$", "", line)
+    return re.sub(r"^\s*[-*+] (?:\[.\] )?|\s*\^[cti]-[0-9a-f]+$", "", line)
+
+
+def short_row(text: str, limit: int) -> str:
+    """A row cut to size. The label on text aimed at an AI is kept."""
+    if len(text) > limit and FLAG in text:
+        return cut(text.replace(FLAG, ""), limit - len(FLAG)) + FLAG
+    return cut(text, limit)
 
 
 def ask(vault: Vault, question: str, limit: int = 5) -> list[Hit]:
@@ -56,7 +64,7 @@ def ask(vault: Vault, question: str, limit: int = 5) -> list[Hit]:
                 title = clean(line.lstrip("#"))
                 heading = words(title)
             elif line.strip() and not line.startswith("<!--"):
-                rows.append((Hit(note, number, title, readable(cut(line, 1000))), words(line), name | heading))
+                rows.append((Hit(note, number, title, readable(short_row(line, 1000))), words(line), name | heading))
     seen_in = Counter(w for _, on_line, around in rows for w in wanted & (on_line | around))
     scored = []
     for hit, on_line, around in rows:

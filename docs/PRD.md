@@ -76,6 +76,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 - Daily notes and briefs are not archived: each day has its own file and keeps it.
 - `boot` finds the year of a due date from its weekday, because the to-do list does not write it.
 - A capture is a note and not a to-do. Nothing moves it to the to-do list.
+- It needs Python 3.9 or newer on Linux or macOS. Windows is not supported.
 - On Python 3.9 and 3.10 the settings file must be JSON.
 
 ## 7. Not in the first version

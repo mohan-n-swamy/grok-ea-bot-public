@@ -15,7 +15,7 @@ In `AGENTS.md` in the folder where you start Grok. Keep what is there and add th
 
 My mail, calendar and chats are sorted into notes on my computer. Use them through one command, `turiya-assistant`.
 
-- At the start of a session, and when I ask what is on today, run `turiya-assistant boot`. If it says that a source is "not loaded since" some time, tell me.
+- At the start of a session, and when I ask what is on today, run `turiya-assistant boot`. If it says that a source is "not loaded", that a step FAILED, or that the status file is damaged, tell me.
 - To look something up, run `turiya-assistant ask "QUESTION"` with a few plain words. Name the source note in your answer.
 - To save a thought I ask you to keep, run `turiya-assistant capture "TEXT"`. It is saved only if the reply says "Saved" or "Already saved".
 - For text with quotes, `$` or backticks, or words from someone else, use this form, so that the shell runs none of it:
