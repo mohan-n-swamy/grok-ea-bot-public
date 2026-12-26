@@ -6,7 +6,7 @@ Run: python3 -m unittest discover -s tests -p 'test_assistant_sources.py' -v
 """
 import contextlib, http.server, imaplib, io, ipaddress, json, os, re, shutil, socket, socketserver, ssl, subprocess, sys, tempfile, threading, time
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -556,6 +556,47 @@ class Repeating(RouteCase):
                 found = self.times(f"DTSTART;TZID=America/New_York:20260302T090000\nRRULE:FREQ=DAILY;UNTIL={until}")
                 self.assertEqual(found[-1], f"2026-03-0{last}T14:00")
 
+    def test_until_is_a_moment_also_when_the_clock_changes(self):
+        # 1:30 happens twice on 1 November 2026 in New York, and 2:30 not at all on 8 March.
+        for start, until, now, expected in (
+                ("20261031T013000", "20261101T060000Z", datetime(2026, 11, 1), ["10-31T05:30", "11-01T05:30"]),
+                ("20260307T023000", "20260308T071500Z", datetime(2026, 3, 7), ["03-07T07:30"])):
+            with self.subTest(start=start):
+                found = self.times(f"DTSTART;TZID=America/New_York:{start}\nRRULE:FREQ=DAILY;UNTIL={until}", now=now)
+                self.assertEqual([t[5:] for t in found], expected)
+
+    def test_an_end_past_the_first_or_last_date_is_left_out(self):
+        for zone, end in (("Asia/Tokyo", "99991231T235959Z"), ("America/New_York", "00010101T000000Z")):
+            with self.subTest(zone=zone):
+                self.assertIsNone(self.read(f"UID:u\nDTSTART:20260302T100000Z\nDTEND:{end}", zone=zone)[0]["end"])
+
+    def test_a_rule_that_runs_past_the_last_date_keeps_what_it_found(self):
+        rule = "FREQ=YEARLY;INTERVAL=8000;BYMONTH=3;BYMONTHDAY=2,5"
+        self.assertEqual(self.days(rule), "03-02 03-05")
+        self.assertNotIn("repeats", self.read(f"UID:u\nSUMMARY:S\nDTSTART:20260302T100000Z\nRRULE:{rule}")[0]["title"])
+        for freq in ("MONTHLY", "WEEKLY;INTERVAL=4", "DAILY;INTERVAL=30"):
+            with self.subTest(freq=freq):
+                found = repeat.dates(f"FREQ={freq}", datetime(9999, 11, 30), None, date(9999, 12, 1), date.max,
+                                     repeat.Budget())
+                self.assertEqual({day.month for day in found}, {12})
+
+    def test_a_used_up_budget_does_not_bring_back_a_date_taken_away(self):
+        event = "UID:u\nDTSTART:20260302T100000Z\nRRULE:FREQ=DAILY\nEXDATE:20260302T100000Z"
+        real, made = repeat.Budget, []
+        def first_is_used_up():
+            made.append(real(0) if not made else real())
+            return made[-1]
+        with mock.patch.object(repeat, "Budget", first_is_used_up):
+            self.assertEqual(self.read(event), [])
+
+    def test_a_single_event_can_be_taken_away_too(self):
+        self.assertEqual(self.read("UID:u\nDTSTART:20260302T100000Z\nEXDATE:20260302T100000Z"), [])
+        self.assertEqual(len(self.read("UID:u\nDTSTART:20260302T100000Z\nEXDATE:20260303T100000Z")), 1)
+
+    def test_small_letters_count_and_a_length_cannot_end_in_t(self):
+        got = self.read("UID:u\nDTSTART:20260302t100000z\nDURATION:P1DT", zone="Asia/Tokyo")[0]
+        self.assertEqual((got["time"], got["end"]), ("2026-03-02T19:00:00", None))
+
     def test_dates_that_are_taken_away(self):
         series = "DTSTART;TZID=America/New_York:20260302T090000\nRRULE:FREQ=DAILY;COUNT=5\n"
         every = {f"2026-03-0{n}T14:00" for n in range(2, 7)}
@@ -636,7 +677,8 @@ class Repeating(RouteCase):
         for rule in ("", "FREQ=HOURLY", "FREQ=MINUTELY", "FREQ=SECONDLY", "FREQ=SOMETIMES", "COUNT=3", "FREQ=DAILY;INTERVAL=0",
                      "FREQ=DAILY;INTERVAL=-1", "FREQ=DAILY;INTERVAL=99999", "FREQ=DAILY;INTERVAL=1,2", "FREQ=DAILY;COUNT=0",
                      "FREQ=DAILY;COUNT=x", "FREQ=DAILY;COUNT=1_0", "FREQ=DAILY;UNTIL=soon", "FREQ=DAILY;UNTIL=20261399",
-                     "FREQ=DAILY;FREQ=WEEKLY", "FREQ=DAILY;JUNK", "FREQ=WEEKLY;BYDAY=1MO", "FREQ=WEEKLY;BYDAY=XX",
+                     "FREQ=DAILY;COUNT=2;UNTIL=20260310", "FREQ=DAILY;INTERVAL=+2", "FREQ=DAILY;COUNT=+2",
+                     "FREQ=YEARLY;BYMONTH=+3", "FREQ=DAILY;FREQ=WEEKLY", "FREQ=DAILY;JUNK", "FREQ=WEEKLY;BYDAY=1MO", "FREQ=WEEKLY;BYDAY=XX",
                      "FREQ=MONTHLY;BYDAY=0MO", "FREQ=WEEKLY;BYMONTHDAY=1", "FREQ=MONTHLY;BYMONTHDAY=0", "FREQ=MONTHLY;BYMONTHDAY=32",
                      "FREQ=YEARLY;BYMONTH=13", "FREQ=YEARLY;BYYEARDAY=1", "FREQ=YEARLY;BYWEEKNO=9", "FREQ=DAILY;BYHOUR=9",
                      "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", "FREQ=WEEKLY;WKST=XX", "FREQ=DAILY;BYDAY=" + "MO," * 400 + "MO"):
@@ -658,7 +700,7 @@ class Repeating(RouteCase):
             self.assertEqual(self.days(rule, "19700101T090000Z"), every)
         self.assertEqual(self.days("FREQ=YEARLY;INTERVAL=9999", "19700101T090000Z"), "")
         self.assertEqual(self.days("FREQ=DAILY", "00010101T000000Z"), every)
-        self.assertEqual(self.days("FREQ=WEEKLY;WKST=SU;INTERVAL=2", "00010101T000000Z"), "")
+        self.assertEqual(self.days("FREQ=WEEKLY;WKST=SU;INTERVAL=2", "00010101T000000Z"), "03-02")
         self.assertLess(time.monotonic() - started, 3)
 
     def test_a_calendar_made_to_be_slow_has_an_end(self):

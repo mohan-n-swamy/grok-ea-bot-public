@@ -42,7 +42,7 @@ class Rule:
     freq: str
     interval: int
     count: int                          # 0: no limit
-    until: datetime | None              # local time of the event
+    until: tuple[date, Callable[[date], bool]] | None  # the last date, and is a date already too late?
     days: frozenset[tuple[int, int]]    # which one (0: every one, -1: the last) and which weekday
     month_days: frozenset[int]          # -1 is the last day of the month
     months: frozenset[int]
@@ -52,7 +52,7 @@ class Rule:
 def _numbers(text: str, low: int, high: int, negative: bool = False) -> frozenset[int]:
     found = set()
     for one in text.split(","):
-        if not WHOLE.fullmatch(one):
+        if not WHOLE.fullmatch(one) or one[0] == "+" and not negative:
             raise Unread
         number = int(one)
         if not low <= (abs(number) if negative else number) <= high:
@@ -61,7 +61,7 @@ def _numbers(text: str, low: int, high: int, negative: bool = False) -> frozense
     return frozenset(found)
 
 
-def _parse(text: str, start: datetime, until: Callable[[str], datetime]) -> Rule:
+def _parse(text: str, start: datetime, until: Callable[[str], tuple]) -> Rule:
     if len(text) > MAX_RULE:
         raise Unread
     parts = {}
@@ -71,7 +71,7 @@ def _parse(text: str, start: datetime, until: Callable[[str], datetime]) -> Rule
             raise Unread
         parts[name] = value
     freq = parts.get("FREQ")
-    if freq not in FREQUENCIES or parts.get("WKST", "MO") not in WEEKDAYS:
+    if freq not in FREQUENCIES or parts.get("WKST", "MO") not in WEEKDAYS or {"COUNT", "UNTIL"} <= parts.keys():
         raise Unread
 
     def one(name: str, high: int, default: int) -> int:
@@ -102,8 +102,9 @@ def _parse(text: str, start: datetime, until: Callable[[str], datetime]) -> Rule
                 WEEKDAYS.index(parts.get("WKST", "MO")))
 
 
-def _week(rule: Rule, first: date) -> date:
-    return first - timedelta(days=(first.weekday() - rule.week_start) % 7)
+def _week(rule: Rule, first: date) -> int:
+    """The day the week of `first` starts, as an ordinal. It can be the day before the first date there is."""
+    return first.toordinal() - (first.weekday() - rule.week_start) % 7
 
 
 def _period_at(rule: Rule, first: date, day: date) -> int:
@@ -111,7 +112,7 @@ def _period_at(rule: Rule, first: date, day: date) -> int:
     if rule.freq == "DAILY":
         passed = (day - first).days
     elif rule.freq == "WEEKLY":
-        passed = (day - _week(rule, first)).days // 7
+        passed = (day.toordinal() - _week(rule, first)) // 7
     elif rule.freq == "MONTHLY":
         passed = (day.year - first.year) * 12 + day.month - first.month
     else:
@@ -120,8 +121,8 @@ def _period_at(rule: Rule, first: date, day: date) -> int:
 
 
 def _month(year: int, month: int) -> tuple[date, date]:
-    first = date(year, month, 1)
-    return first, (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+    last = date(year, 12, 31) if month == 12 else date(year, month + 1, 1) - timedelta(days=1)
+    return date(year, month, 1), last
 
 
 def _period(rule: Rule, first: date, n: int) -> tuple[date, list[tuple[date, date]]]:
@@ -131,8 +132,9 @@ def _period(rule: Rule, first: date, n: int) -> tuple[date, list[tuple[date, dat
         day = first + timedelta(days=n)
         return day, [(day, day)]
     if rule.freq == "WEEKLY":
-        day = _week(rule, first) + timedelta(weeks=n)
-        return day, [(day, day + timedelta(days=6))]
+        begins = _week(rule, first) + 7 * n
+        day = date.fromordinal(max(begins, 1))
+        return day, [(day, date.fromordinal(min(begins + 6, date.max.toordinal())))]
     if rule.freq == "MONTHLY":
         year, month = divmod(first.year * 12 + first.month - 1 + n, 12)
         stretch = _month(year, month + 1)
@@ -153,20 +155,25 @@ def _fits(rule: Rule, day: date, first: date, last: date) -> bool:
         ((day - first).days // 7 + 1, weekday) in rule.days or (-((last - day).days // 7) - 1, weekday) in rule.days)
 
 
-def dates(text: str, start: datetime, until: Callable[[str], datetime], low: date, high: date, budget: Budget) -> list[date]:
+def dates(text: str, start: datetime, until: Callable[[str], tuple], low: date, high: date, budget: Budget) -> list[date]:
     """The dates of this rule after the first one, from `low` to `high`. The first date itself counts for COUNT.
 
-    `start` is the local time of the first date, and `until` reads UNTIL as such a time. Raises ValueError or
-    OverflowError if the rule cannot be read.
+    `start` is the local time of the first date. `until` reads UNTIL as the last date it can allow and a check of
+    whether a date is already too late. Raises ValueError or OverflowError if the rule cannot be read.
     """
     rule, first = _parse(text, start, until), start.date()
     if rule.until:
-        high = min(high, rule.until.date())
+        high = min(high, rule.until[0])
     # Straight to the dates we need, however long ago it began. COUNT has to be counted from the first date.
     n = 0 if rule.count else _period_at(rule, first, low)
     found, seen, looked = [], 1, 0
     while not rule.count or seen < rule.count:
-        begins, stretches = _period(rule, first, n)
+        try:
+            begins, stretches = _period(rule, first, n)
+        except (ValueError, OverflowError):
+            if not n:
+                raise
+            break  # a later period is past the last date there is
         if begins > high:
             break
         n += 1
@@ -179,7 +186,7 @@ def dates(text: str, start: datetime, until: Callable[[str], datetime], low: dat
             for day in (a + timedelta(days=i) for i in range((b - a).days + 1)):
                 if day <= first or not _fits(rule, day, a, b):
                     continue
-                if day > high or rule.until and datetime.combine(day, start.time()) > rule.until:
+                if day > high or rule.until and rule.until[1](day):
                     return found
                 seen += 1
                 if day >= low:

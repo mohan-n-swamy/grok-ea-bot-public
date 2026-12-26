@@ -513,6 +513,18 @@ class LinkGuard(FilingCase):
                         "<Note: call Bob>", r"\<file:///etc/passwd>", "&lt;file:///etc/passwd&gt;", "[a](<Work/my note.md>)",
                         "<!-- mine: ../x -->")
 
+    def test_a_space_inside_angle_brackets_does_not_get_past(self):
+        self.assertBecomes({f"see <{target}> now": "see a note now" for target in (
+            "obsidian%3A//open?file=private/my plan", "javascript%3A alert(1)", "file%3A///etc/passwd ",
+            "fi%09le:///etc/my passwd", "%01file:///etc/passwd ", " private/plan.md", "private/plan.md ", " ../escape",
+            "pri\tvate/plan.md", "private/my plan.md", "%70rivate/my plan.md", "Work/../private/my plan.md")})
+        self.assertKept("<see note above>", "<https://example.com>", "<mailto:a@b.example>", '<a href="Work/a.md">')
+
+    def test_only_comments_declarations_and_instructions_are_taken_for_markup(self):
+        self.assertBecomes({f"see <{target}> now": "see a note now" for target in (
+            "!/../private/plan.md", "?/../private/plan.md", "?x/../private/plan.md", "!-/../private/plan.md")})
+        self.assertKept("<!DOCTYPE html>", '<?xml version="1.0"?>', "<!-- mine: ../x -->", "<![CDATA[../x]]>")
+
     def test_a_marker_is_still_made_harmless_beside_an_address(self):
         self.assertBecomes({"<!-- x:todo --> <https://example.com>": "&lt;!-- x:todo --> <https://example.com>",
                             "<!--x:todo--> <file:///x>": "&lt;!--x:todo--> a note",

@@ -31,7 +31,7 @@ MARKER = re.compile(rb"<!--\s*/?\s*x\s*:", re.I)  # any marker, also one that is
 # Links are [[target|text]] and [text](target). Text from outside is escaped, so it never looks like either.
 WIKI_LINK = re.compile(r"\[\[([^\[\]|\n]*(?:\|(?:(?!\[\[|\]\](?!\]))[^\n])*)?)\]\]")  # the words may hold [brackets]
 ANGLED = re.compile(r"(?<!\\)(\\*)<([^<>\n]*)>")  # <address>, a link without words, and any backslashes before it
-TAG = re.compile(r"[!?].*|/?(?:[a-z][a-z0-9-]*)?\s*/?", re.I)  # a comment or an HTML tag such as </b>, and no address
+TAG = re.compile(r"!--.*--|!(?:[a-z]|\[CDATA\[).*|\?[a-z].*\?|/?(?:[a-z][a-z0-9-]*)?\s*/?", re.I)  # a comment or an HTML tag such as </b>, and no address
 BLANK = re.compile(r"(?:\n(?:[ \t]*>)*|\s)*")
 SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 OPEN_SCHEMES = ("http:", "https:", "mailto:")  # every other scheme can open something on this computer
@@ -377,9 +377,7 @@ class Vault:
             before, target = m.groups()
             if len(before) % 2 or TAG.fullmatch(target):  # an odd one escapes the "<"
                 return m[0]
-            # With a space in it, it is prose or a tag with attributes, unless it starts with a scheme.
-            if re.search(r"\s", target) and not SCHEME.match(_as_url(html.unescape(ESCAPE.sub(r"\1", target)))):
-                return m[0]
+            # Prose and tags with attributes need no exemption: as a loose link they are harmless, so they stay.
             return m[0] if self._safe_target(rel, target, False, True) else before + "a note"
 
         before = None

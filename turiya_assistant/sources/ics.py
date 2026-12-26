@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
 
@@ -23,8 +23,8 @@ MAX_PEOPLE = 50     # invited to each event
 MAX_TITLE = 300     # also of a name or an address
 MAX_LINK = 2_000    # a longer one is left out, because a cut link leads somewhere else
 FOLDED = re.compile(rb"\r?\n[ \t]")
-WHEN = re.compile(r"(\d{8})(?:T(\d{6})(Z?))?")
-LENGTH = re.compile(r"\+?P(?:(\d{1,4})W|(?=\d|T\d)(?:(\d{1,5})D)?(?:T(?:(\d{1,6})H)?(?:(\d{1,8})M)?(?:(\d{1,9})S)?)?)")
+WHEN = re.compile(r"(\d{8})(?:T(\d{6})(Z?))?", re.ASCII | re.I)
+LENGTH = re.compile(r"\+?P(?:(\d{1,4})W|(?=\d|T\d)(?:(\d{1,5})D)?(?:T(?=\d)(?:(\d{1,6})H)?(?:(\d{1,8})M)?(?:(\d{1,9})S)?)?)", re.ASCII)
 WANTED = {"UID", "SUMMARY", "DESCRIPTION", "DTSTART", "DTEND", "DURATION", "ORGANIZER", "ATTENDEE", "RECURRENCE-ID", "RRULE",
           "RDATE", "EXDATE", "STATUS", "URL"}
 DAMAGED = "the calendar is damaged or was cut short"
@@ -145,22 +145,37 @@ def _listed(event: dict[str, list], name: str, start: Time, low: date, high: dat
                 yield replace(one, known=start.known, fixed=start.fixed) if bare else one
 
 
-def _until(value: str, start: Time) -> datetime:
-    """UNTIL as local time of the event. A date alone includes that whole day."""
+def _until(value: str, start: Time) -> tuple[date, Callable[[date], bool]]:
+    """UNTIL as the last date of the event it can allow, and a check of whether a date is already too late.
+
+    Times are compared as moments, because a local time can happen twice or not at all. A date alone includes that day.
+    """
     until = _time({}, value, start.zone)
-    if until.whole_day or start.whole_day:
-        return datetime.combine(until.wall, datetime.max.time())
+    if not (until.whole_day or start.whole_day):
+        try:
+            end = until.instant()
+            last = end.astimezone(start.zone).date() + timedelta(days=1)
+            return last, lambda day: replace(start, wall=datetime.combine(day, start.wall.time())).instant() > end
+        except OverflowError:  # 99991231T235959Z is a way to say "forever"
+            pass
+    return until.wall.date(), lambda day: False
+
+
+def _excluded(event: dict[str, list], start: Time) -> bool:
+    """Does EXDATE take the first date away? It has a budget of its own, so a used-up one cannot bring that date back."""
+    day, one_day = start.wall.date(), timedelta(days=1)  # written in another zone, it can be the day before or after
     try:
-        return until.instant().astimezone(start.zone).replace(tzinfo=None)
-    except OverflowError:  # 99991231T235959Z is a way to say "forever"
-        return until.wall
+        near = _listed(event, "EXDATE", start, day - one_day, day + one_day, repeat.Budget())
+        return any(one.key() == start.key() for one in near)
+    except repeat.Unread:
+        return True
 
 
 def _repeats(event: dict[str, list], start: Time, low: date, high: date, now: datetime, zone: tzinfo,
              budget: repeat.Budget) -> tuple[list[Time], bool]:
     """Every date of this event from `low` to `high`, and whether all of its rules were read."""
     found, gone, whole = {}, set(), True
-    if low <= start.wall.date() <= high:
+    if low <= start.wall.date() <= high and not _excluded(event, start):
         found[start.key()] = start
     try:
         gone.update(one.key() for one in _listed(event, "EXDATE", start, low, high, budget))
@@ -184,20 +199,22 @@ def _repeats(event: dict[str, list], start: Time, low: date, high: date, now: da
     return times, whole
 
 
-def _end(event: dict[str, list], first: Time, last: Time | None, start: Time) -> datetime | None:
-    """When the event that begins at `start` ends, in UTC. DTEND gives an exact length, and so do the hours of DURATION.
+def _end(event: dict[str, list], first: Time, last: Time | None, start: Time, zone: tzinfo) -> str | None:
+    """When the event that begins at `start` ends, in our local time. DTEND gives an exact length, and so do the hours of DURATION.
     Its days are days on the calendar, also when summer time starts or ends."""
     try:
         if last:
-            return start.instant() + (last.instant() - first.instant())
-        m = LENGTH.fullmatch(event["DURATION"][0][1].strip().upper()) if "DURATION" in event else None
-        if m:
+            ends = start.instant() + (last.instant() - first.instant())
+        else:
+            m = LENGTH.fullmatch(event["DURATION"][0][1].strip().upper()) if "DURATION" in event else None
+            if not m:
+                return None
             weeks, days, hours, minutes, seconds = (int(n or 0) for n in m.groups())
             until = replace(start, wall=start.wall + timedelta(weeks=weeks, days=days))
-            return until.instant() + timedelta(hours=hours, minutes=minutes, seconds=seconds)
-    except OverflowError:
-        pass
-    return None
+            ends = until.instant() + timedelta(hours=hours, minutes=minutes, seconds=seconds)
+        return ends.astimezone(zone).replace(tzinfo=None).isoformat()
+    except OverflowError:  # past the first or the last date there is
+        return None
 
 
 def _nearest(found: list[dict], now: datetime) -> list[dict]:
@@ -244,6 +261,8 @@ def records(data: bytes, zone: tzinfo, owner: Person, now: datetime, days: int) 
             times = [one for one in times if one.key() not in replaced.get(uid, ())]
         else:
             times = [start] if low <= start.wall.date() <= high else []
+            if times and not alone and _excluded(event, start):
+                times = []
         times = [one for one in times if first <= one.shown(zone).date() <= last]
         if not times:
             continue
@@ -262,12 +281,12 @@ def records(data: bytes, zone: tzinfo, owner: Person, now: datetime, days: int) 
             title += " (not all of its repeats can be read here, so check the other dates)"
         for one in times:
             key = "\0".join((uid, one.name() if series else which))
-            ends = None if one.whole_day else _end(event, start, end, one)
+            ends = None if one.whole_day else _end(event, start, end, one, zone)
             unknown = not one.known or end is not None and not end.known
             out.append({
                 "id": "c-" + hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:20],
                 "time": one.shown(zone).isoformat(),
-                "end": ends.astimezone(zone).replace(tzinfo=None).isoformat() if ends else None, "all_day": one.whole_day,
+                "end": ends, "all_day": one.whole_day,
                 "title": title + (" (its time zone is not known here, so check the time)" if unknown else ""), **shared})
         if len(out) > 10 * MAX_EVENTS:  # now and then, so that a calendar full of repeats does not fill the memory
             out = _nearest(out, now)
