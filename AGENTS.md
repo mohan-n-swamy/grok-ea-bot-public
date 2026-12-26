@@ -4,7 +4,7 @@ Read this file first before modifying `grok-ea-bot-public`.
 
 ## Purpose
 
-Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, or on files you export yourself, and answers offline. It does not connect to an account yet. It sends nothing.
+Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, a folder of notes, a calendar and an IMAP mailbox, all read-only, and answers offline. It has not been tested against a live Google account. It sends nothing.
 
 The repo also holds an older, separate engine: a fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
 
@@ -14,7 +14,7 @@ The repo also holds an older, separate engine: a fail-closed, self-hosted AI Exe
 bin/turiya-assistant demo --out ./turiya-assistant-demo   # build sample notes; no login, AI or network
 bin/turiya-assistant ask --vault ./turiya-assistant-demo "What do I owe Priya?"   # answer from the notes
 bin/turiya-assistant status --vault ./turiya-assistant-demo   # health of each step and source
-bin/turiya-assistant run                # the five steps on your own source files, from the settings
+bin/turiya-assistant run                # the five steps on your own sources, from the settings
 bin/turiya-assistant settings           # show the settings in use
 python3 bin/ea-demo.py                  # run zero-credential shadow triage simulation
 python3 ea_shadow/run.py || true        # verify fail-closed preflight exit 78 until SOURCE.md is configured
@@ -26,6 +26,7 @@ python3 -m unittest discover -s tests   # run every test
   - `bin/turiya-assistant`: The `demo`, `run`, `status`, `ask` and `settings` commands
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
+  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, and `web.py` for the private calendar link
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
   - `twin/email_adapter.py`: Read-only email normalization and thread grouping adapter
@@ -41,5 +42,5 @@ python3 -m unittest discover -s tests   # run every test
 2. Deterministic business logic belongs in code and lookup tables, not inside LLM prompts.
 3. Update `docs/HLD.md`, `docs/LLD.md`, and `.env.example` in the same commit whenever an interface or environment variable changes.
 4. Run the repository smoke check and secret scan before opening a pull request.
-5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file and `/etc/localtime`. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written.
+5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file and `/etc/localtime`. Only `sources/web.py` and `sources/imap.py` may use the network, and only to read. A password or private address never goes into the settings, a note, the status, an error or the output. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written.
 6. No real person, employer or machine name anywhere in the repo. `tests/test_assistant_demo.py` checks for the known ones. `LICENSE` is the one exception.

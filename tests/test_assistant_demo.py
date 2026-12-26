@@ -716,7 +716,9 @@ class SettingsFile(Case):
         self.assertIn("There is no settings file", out)
         self.assertEqual(shown, {"Owner": "not set", "Notes folder": "not set", "Private folders": "private, 0.capture",
                                  "Time zone": "Europe/London (from this computer)", "Working hours": "09:00 to 18:00",
-                                 "Bots": "none", "Sources folder": "not set", "Switched off": "none",
+                                 "Bots": "none", "Sources folder": "not set", "Notes to read": "not set",
+                                 "Calendar": "not set", "Mail": "not set", "Source limits": "15 seconds, 7 days",
+                                 "Switched off": "none",
                                  "Open Brain": "off"})
 
     def test_the_example_file_works_and_json_says_the_same(self):
@@ -725,13 +727,15 @@ class SettingsFile(Case):
         same = {"owner": {"name": "Alex Doe", "email": "alex@acme.example"},
                 "notes": {"folder": "~/Notes", "private": ["Family"], "include_default_private": True},
                 "time": {"zone": "auto", "work_start": "09:00", "work_end": "18:00"}, "bots": {"names": ["Assistant"]},
-                "sources": {"off": []}, "open_brain": {"enabled": False}}
+                "sources": {"off": [], "timeout": 15, "days": 7}, "open_brain": {"enabled": False}}
         shown, _ = self.shown("--config", self.config(same))
         self.assertEqual(shown, {"Owner": "Alex Doe <alex@acme.example>", "Notes folder": str(self.home / "Notes"),
                                  "Private folders": "private, 0.capture, Family",
                                  "Time zone": "Etc/UTC (from this computer)",
                                  "Working hours": "09:00 to 18:00", "Bots": "Assistant",
-                                 "Sources folder": "not set", "Switched off": "none", "Open Brain": "off"})
+                                 "Sources folder": "not set", "Notes to read": "not set", "Calendar": "not set",
+                                 "Mail": "not set", "Source limits": "15 seconds, 7 days", "Switched off": "none",
+                                 "Open Brain": "off"})
         if tomllib:
             self.assertEqual(self.shown("--config", example)[0], shown)
         else:
@@ -990,7 +994,14 @@ class NoWayToSend(unittest.TestCase):
     CALLS = re.compile("|".join(("send" + r"Message\s*\(", "send" + r"mail\s*\(", "smtp" + "lib",
                                  "post" + r"Message\s*\(", r"(?:messages|drafts)\(\)\s*\." + "send")))
     ALLOWED = {"__future__", "argparse", "collections", "contextlib", "dataclasses", "datetime", "hashlib", "html", "json", "math",
-               "os", "pathlib", "re", "sys", "tempfile", "time", "tomllib", "unicodedata", "zoneinfo", "turiya_assistant"}
+               "os", "pathlib", "re", "stat", "sys", "tempfile", "threading", "time", "tomllib", "unicodedata", "zoneinfo", "turiya_assistant"}
+    # Only these two may use the network, and only to read.
+    NETWORK = {"sources/web.py": {"http", "ipaddress", "socket", "ssl", "urllib"},
+               "sources/imap.py": {"email", "imaplib", "socket", "ssl"}}
+    # What could change a mailbox, or reach a command that could.
+    CHANGES_MAIL = {"store", "append", "expunge", "delete", "copy", "move", "create", "rename", "close", "subscribe",
+                    "unsubscribe", "setacl", "deleteacl", "setannotation", "setquota", "xatom", "send", "getattr",
+                    "_command", "_simple_command"}
     # Calls in allowed modules that would start a program or delete a note.
     BANNED_NAMES = {"system", "popen", "fork", "rmtree", "rmdir", "removedirs", "remove", "eval", "exec",
                     "__import__", "import_module"}
@@ -1019,10 +1030,49 @@ class NoWayToSend(unittest.TestCase):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 names = ([a.name for a in node.names] if isinstance(node, ast.Import) else
                          [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else [])
-                self.assertLessEqual({n.split(".")[0] for n in names}, self.ALLOWED, path)
+                allowed = self.ALLOWED | self.NETWORK.get(path.relative_to(ROOT / path.relative_to(ROOT).parts[0]).as_posix(), set())
+                self.assertLessEqual({n.split(".")[0] for n in names}, allowed, path)
                 called = getattr(node.func, "attr", getattr(node.func, "id", "")) if isinstance(node, ast.Call) else ""
                 self.assertNotIn(called, self.BANNED_NAMES, path)
                 self.assertFalse(called.startswith(("spawn", "exec", "posix_spawn")), path)
+
+    def changes_mail(self, source):
+        """Every way in this source to change a mailbox, or to mark a message as read."""
+        found = []
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+                text = node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
+                if re.search(r"BODY\[|RFC822", text, re.I):              # BODY.PEEK[ is the one that leaves no mark
+                    found.append(text)
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            if name in self.CHANGES_MAIL:
+                found.append(name)
+            if name == "select" and not any(k.arg == "readonly" and getattr(k.value, "value", None) is True for k in node.keywords):
+                found.append("select without readonly=True")
+            if name == "uid" and (not node.args or getattr(node.args[0], "value", None) not in ("SEARCH", "FETCH")):
+                found.append("uid")
+        return found
+
+    def test_the_mail_source_can_only_read(self):
+        path = ROOT / "turiya_assistant" / "sources" / "imap.py"
+        self.assertEqual(self.changes_mail(path.read_text(encoding="utf-8")), [])
+
+    def test_the_mail_scan_catches_what_it_should(self):
+        for planted in ("s.store(b'1', '+FLAGS', 'x')", "s.append('INBOX', None, None, b'')", "s.expunge()", "s.delete('INBOX')",
+                        "s.select('INBOX')", "s.select('INBOX', readonly=False)", "s.select('INBOX', readonly=x)",
+                        "s.uid('STORE', '1')", "s.uid(x, '1')", "s.uid('FETCH', '1', '(BODY[])')", "s.uid('FETCH', '1', f'(BODY[]<0.{n}>)')",
+                        "s.uid('FETCH', '1', '(RFC822)')", "getattr(s, x)()",
+                        "s.uid('FETCH', '1', '(body[])')", "s.uid('FETCH', '1', '(Rfc822)')", "s.uid('FETCH', '1', b'(BODY[])')",
+                        "s.uid()", "s.uid(command='STORE')", "s._simple_command('STORE')"):
+            with self.subTest(planted=planted):
+                self.assertTrue(self.changes_mail(planted))
+        self.assertEqual(self.changes_mail("s.select('INBOX', readonly=True); s.uid('FETCH', '1', '(BODY.PEEK[])')"), [])
+
+    def test_certificates_are_always_checked(self):
+        for path in (ROOT / "turiya_assistant").rglob("*.py"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), "unverified|CERT_NONE|check_hostname|verify_mode", path)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) 
 
 ```mermaid
 flowchart LR
-    S["Sources: calendar, mail, chat"] -->|read-only| C[Collect] --> U[Understand] --> F[File] --> Q[Answer] --> A["Act: propose only"]
+    S["Sources: calendar, mail, chat, folder of notes"] -->|read-only| C[Collect] --> U[Understand] --> F[File] --> Q[Answer] --> A["Act: propose only"]
     F --> N["Notes folder (Markdown)"]
     A -->|morning brief| N
     N --> K["ask"]
@@ -26,6 +26,12 @@ flowchart LR
 | Keep each source's last good records in `.turiya-assistant/state.json` | When a source fails, its tasks stay and the note can say when it last worked. This file holds message text, so treat it like the notes |
 | `demo` and `run` differ only in where the files, the time and the user come from | One engine cannot behave in two ways |
 | A source is a name and a function that returns records | Any fault in it is caught in one place, and only the kind of fault is recorded: its message may hold a path or someone's words |
+| Each source runs in its own thread with a time limit | A source that hangs is marked "timed out". Python cannot stop the thread, so it is left behind and its late answer is never used |
+| Only `sources/web.py` and `sources/imap.py` may use the network | A test holds the list, so a new way out cannot slip in |
+| Mail is opened with `EXAMINE` and read with `BODY.PEEK` | The server itself then refuses changes, and unread mail stays unread |
+| A message is known by the server's number, not by its `Message-ID` | The sender writes the `Message-ID`, and could copy one to hide another message |
+| The calendar address is looked up once, and that checked address is used | Looking it up again could lead into a private network. Redirects are refused for the same reason |
+| Secrets come from the environment or a file with mode `0600` | A settings file gets copied and shared |
 | Open Brain is not a step | It cannot make the route fail. Its state is "not configured", "optional: unavailable" or "ok" |
 | A status that differs only in durations is not written | The same run twice changes no file |
 | Damaged markers stop that one note | Guessing where a block ends could destroy the person's text |

@@ -6,7 +6,7 @@ keywords: [executive-assistant, gtd, ai-agents, personal-assistant, task-automat
 capabilities:
   - "`turiya-assistant demo` builds a daily note, person notes, a to-do list and a morning brief from sample data, and `turiya-assistant ask` answers from them, with no login, AI or network (`turiya_assistant/`)."
   - "One settings file (`config.example.toml`) for the owner, notes folder, private folders, time zone, working hours, bot names and sources. A wrong setting is refused."
-  - "`turiya-assistant run` takes your own calendar, mail and chat files through five steps, and `turiya-assistant status` shows the health of each step and source. A broken source does not stop the others, and Open Brain is optional."
+  - "`turiya-assistant run` takes your folder of notes, calendar (`.ics` file or private link), IMAP mail and chat files through five steps, read-only and each with a time limit, and `turiya-assistant status` shows the health of each step and source. A broken source does not stop the others, and Open Brain is optional."
   - "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates."
   - "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments."
   - "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`)."
@@ -36,7 +36,7 @@ quickstart:
 
 # Executive Assistant - Turiya version — Machine-Readable Agent Guide
 
-Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, or on files you export yourself, and answers offline. It does not connect to an account yet. It sends nothing.
+Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, a folder of notes, a calendar and an IMAP mailbox, all read-only, and answers offline. It has not been tested against a live Google account. It sends nothing.
 
 The repo also holds an older, separate engine: a fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
 
@@ -49,6 +49,7 @@ Key modules and entry points in this repository:
   - `bin/turiya-assistant`: The `demo`, `run`, `status`, `ask` and `settings` commands
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
+  - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, and `web.py` for the private calendar link
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
   - `twin/email_adapter.py`: Read-only email normalization and thread grouping adapter
@@ -75,5 +76,6 @@ When a human asks an AI coding agent to deploy or adapt `grok-ea-bot-public` int
 - Working-Backwards PR-FAQ: `docs/PR-FAQ.md`
 - High-Level Architecture: `docs/HLD.md`
 - Low-Level Interfaces & Runbook: `docs/LLD.md`
+- Connect Gmail and Google Calendar: `docs/GOOGLE-SETUP.md`
 - Coding Agent Rules: `AGENTS.md`
 </reference_docs>

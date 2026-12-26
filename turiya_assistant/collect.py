@@ -2,8 +2,8 @@
 
 Every source is a plug-in with one contract: a name, and a function that returns a list of records or raises
 SourceError. A record has an id, a time, people (`from` and `to`), a title, a text and a link; `parse` checks it and
-makes an Item. If one source fails in any way, the others carry on, and we fall back to what that source gave us last
-time.
+makes an Item. If one source fails in any way, or takes longer than its time limit, the others carry on, and we fall
+back to what that source gave us last time.
 """
 from __future__ import annotations
 
@@ -12,12 +12,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from threading import Thread
 from time import monotonic
 
 from .text import clean
 from .vault import VaultError
 
 SOURCES = ("calendar", "mail", "chat")
+FOLDER = "folder"  # a source too, but only there when the settings name a folder of notes
+TIMEOUT = 15       # seconds each source may take
+TIMED_OUT = "timed out"
 
 
 class SourceError(Exception):
@@ -41,6 +45,7 @@ class Item:
     title: str
     text: str
     link: str
+    all_day: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,7 @@ class Source:
     """One plug-in. `read` returns the records, or is None when the source is switched off."""
     name: str
     read: Callable[[], list] | None
+    timeout: float = TIMEOUT
 
 
 @dataclass(frozen=True)
@@ -88,7 +94,8 @@ def _item(source: str, raw) -> Item:
             raise ValueError(f"{key} must be text")
     raw["id"].encode()  # half a character cannot be hashed into a task ID; UnicodeEncodeError is a ValueError
     return Item(raw["id"], source, _time(raw["time"]), _time(raw["end"]) if raw.get("end") else None,
-                _person(raw["from"]), tuple(_person(p) for p in raw["to"]), raw["title"], raw["text"], raw["link"])
+                _person(raw["from"]), tuple(_person(p) for p in raw["to"]), raw["title"], raw["text"], raw["link"],
+                raw.get("all_day") is True)
 
 
 def parse(source: str, records) -> tuple[Item, ...]:
@@ -139,11 +146,33 @@ def _last_time(source: str, state: dict):
         return (), [], None
 
 
-def file_sources(read: Callable[[str], bytes], off: tuple[str, ...] = ()) -> list[Source]:
+def file_sources(read: Callable[[str], bytes], off: tuple[str, ...] = (), timeout: float = TIMEOUT) -> list[Source]:
     """The sources as local files: calendar.json, mail.json and chat.json. `read` opens one by its name."""
     def reader(name: str) -> Callable[[], list]:
         return lambda: _read_json(lambda: read(f"{name}.json"))
-    return [Source(name, None if name in off else reader(name)) for name in SOURCES]
+    return [Source(name, None if name in off else reader(name), timeout) for name in SOURCES]
+
+
+def _read(source: Source) -> list:
+    """Reads in a thread of its own, so a source that hangs cannot hold up the route.
+
+    Python cannot stop such a thread. It is left behind, its answer is never used, and it ends with the program.
+    """
+    records, errors = [], []
+
+    def work() -> None:
+        try:
+            records.append(source.read())
+        except BaseException as err:  # raised again below, where the route can see it
+            errors.append(err)
+    worker = Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(source.timeout)
+    if worker.is_alive():
+        raise SourceError(TIMED_OUT)
+    if errors:
+        raise errors[0]
+    return records[0]
 
 
 def _load(source: Source, state: dict, now: datetime) -> Loaded:
@@ -152,7 +181,7 @@ def _load(source: Source, state: dict, now: datetime) -> Loaded:
         return Loaded(source.name, (), [], since, off=True)
     start = monotonic()
     try:
-        fresh = source.read()
+        fresh = _read(source)
         parsed = parse(source.name, fresh)
         try:
             json.dumps(fresh)  # it must fit in the state file
