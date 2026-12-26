@@ -31,7 +31,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 |---|---|
 | The notes are plain Markdown and work without Obsidian | The four outputs are built with no other program |
 | It changes only what is between its `x:NAME` markers | Text around the markers stays the same, byte for byte |
-| It never opens a private folder (`5.private`, `0.capture`, and any you add with `--private`) | A trace of every file and folder the command opens |
+| It never opens a private folder (`private`, `0.capture`, and any you add with `--private`) | A trace of every file and folder the command opens |
 | If one source fails, the others finish | The daily note says "not loaded since HH:MM" |
 | Running it twice changes nothing | Bytes and modification times are compared |
 | It sends nothing | A scan of the whole repo for send calls, and a list of allowed imports |

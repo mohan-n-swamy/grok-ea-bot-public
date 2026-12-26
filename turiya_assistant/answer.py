@@ -29,7 +29,7 @@ class Hit:
 
 def words(text: str) -> set[str]:
     """Lower-case words without fillers. A plural or "owes" matches its short form."""
-    text = re.sub(r"\]\([^)]*\)|\^t-[0-9a-f]+", " ", text)  # link targets and task IDs are not content
+    text = re.sub(r"\]\([^)]*\)|\^t-[0-9a-f]+|&(?:quot|amp|lt|gt);", " ", text)  # link targets, task IDs, entities
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w
             for w in WORD.findall(text.casefold().replace("'s", "").replace("’s", "")) if w not in FILLER}
 

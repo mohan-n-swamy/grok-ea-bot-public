@@ -182,7 +182,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 |---|---|
 | The notes are plain Markdown and work without Obsidian | The four outputs are built with no other program |
 | It changes only what is between its `x:NAME` markers | Text around the markers stays the same, byte for byte |
-| It never opens a private folder (`5.private`, `0.capture`, and any you add with `--private`) | A trace of every file and folder the command opens |
+| It never opens a private folder (`private`, `0.capture`, and any you add with `--private`) | A trace of every file and folder the command opens |
 | If one source fails, the others finish | The daily note says "not loaded since HH:MM" |
 | Running it twice changes nothing | Bytes and modification times are compared |
 | It sends nothing | A scan of the whole repo for send calls, and a list of allowed imports |
@@ -250,7 +250,7 @@ It comes last and will be off until you choose it. It needs an unofficial librar
 It writes only between its own markers, such as `<!-- x:todo -->` and `<!-- /x:todo -->`. Everything outside them stays as it was. The text between the markers is rewritten on each run, except that ticked boxes in the to-do list stay ticked.
 
 **Can I keep folders away from it?**
-Yes. It never opens folders named `5.private` or `0.capture`. Add more with `--private NAME`.
+Yes. It never opens folders named `private` or `0.capture`. Add more with `--private NAME`.
 
 **Do I need Obsidian, Open Brain or a particular AI?**
 No. You need Python 3.9 or newer.

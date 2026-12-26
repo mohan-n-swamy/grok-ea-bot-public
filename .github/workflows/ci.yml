@@ -13,7 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        suite: [test_assistant_demo, test_twin, test_open_action_dups, test_capture_ob_exclusion, test_ea_broker]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,13 +20,13 @@ jobs:
         with:
           python-version: "3.12"
       # test_assistant_demo holds the guard that fails if a send call appears anywhere in the repo.
-      - run: python -m unittest tests.${{ matrix.suite }} -v
+      - run: python -m unittest discover -s tests -v
 
   oldest-python:
     runs-on: ubuntu-latest
     container: python:3.9-slim  # the runner image no longer offers 3.9
     steps:
       - uses: actions/checkout@v4
-      - run: python -m unittest tests.test_assistant_demo
+      - run: python -m unittest discover -s tests -v
       - run: bin/turiya-assistant demo --out "/tmp/notes"
       - run: bin/turiya-assistant ask --vault "/tmp/notes" "What do I owe Priya?"

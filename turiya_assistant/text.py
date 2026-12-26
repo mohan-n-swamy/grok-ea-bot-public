@@ -10,6 +10,14 @@ import unicodedata
 
 JOINERS = "\u200c\u200d"  # needed by several Indian scripts and by emoji
 LINK = re.compile(r"https://[A-Za-z0-9./_~:?&=%#+@,-]+")
+ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# A note's file name is at most "name - address 9999.md", and disks allow 255 bytes.
+NAME_BYTES = 120
+
+
+def fold(name: str) -> str:
+    """For comparing names: the same letters typed two ways, or in another case, are one name."""
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def clean(value: str, limit: int = 400) -> str:
@@ -36,7 +44,9 @@ def md(value: str, limit: int = 400) -> str:
 
 
 def quote(value: str) -> str:
-    return f'"{md(value)}"'
+    """Someone else's words in double quotes. A quote mark inside becomes &quot;, so it cannot close them."""
+    inside = md(value).replace('"', "&quot;")
+    return f'"{inside}"'
 
 
 def safe_link(value: str) -> str:
@@ -44,8 +54,14 @@ def safe_link(value: str) -> str:
     return value if LINK.fullmatch(value) else ""
 
 
+def safe_address(value: str) -> str:
+    """A plain mail address, or nothing."""
+    return value if len(value) <= 254 and ADDRESS.fullmatch(value) else ""
+
+
 def file_name(value: str) -> str:
     """A person's name as a file name: no path separators, no leading dots."""
     kept = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") or c in " -'" + JOINERS else " "
                    for c in clean(value, 80))
-    return " ".join(kept.split()).strip(" -'") or "Unknown"
+    short = " ".join(kept.split()).encode()[:NAME_BYTES].decode(errors="ignore")  # never half a character
+    return short.strip(" -'") or "Unknown"

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from .collect import Item, Person
-from .text import clean, file_name
+from .text import clean, file_name, fold, safe_address
 
 REQUEST = re.compile(r"\bplease\b|\b(?:can|could|would) you\b", re.I)
 PROMISE = re.compile(r"\b(?:I|we)(?: will|'ll|’ll)\b", re.I)
@@ -52,7 +52,7 @@ class Picture:
 
 
 def is_me(person: Person, me: Person) -> bool:
-    return person.email == me.email if person.email else person.name.casefold() == me.name.casefold()
+    return person.email == me.email if person.email else fold(person.name) == fold(me.name)
 
 
 def due_date(text: str, said_on: date) -> date | None:
@@ -77,24 +77,27 @@ class _Contacts:
 
     def __init__(self, people: list[Person]):
         self.by_note: dict[str, Contact] = {}
-        self._by_key: dict[str, Contact] = {}
+        self._by_key: dict[tuple[str, str], Contact] = {}
         self._emails: dict[str, set[str]] = {}
         for p in people:
             if p.email:
-                self._emails.setdefault(p.name.casefold(), set()).add(p.email)
+                self._emails.setdefault(fold(p.name), set()).add(p.email)
 
     def get(self, person: Person) -> Contact:
-        same_name = self._emails.get(person.name.casefold(), set())
-        key = person.email or (next(iter(same_name)) if len(same_name) == 1 else "name:" + person.name.casefold())
+        same_name = self._emails.get(fold(person.name), set())
+        email = person.email or (next(iter(same_name)) if len(same_name) == 1 else "")
+        key = ("email", email) if email else ("name", fold(person.name))
         if key not in self._by_key:
-            taken = {note.casefold() for note in self.by_note}
+            # The address tells senders apart even when odd, but only a plain one is written: it could be prose.
+            address = safe_address(email)
+            taken = {fold(note) for note in self.by_note}
             note = base = file_name(person.name)
-            if note.casefold() in taken and "@" in key:
-                note = base = f"{base} - {file_name(key)}"
+            if fold(note) in taken and address:
+                note = base = f"{base} - {file_name(address)}"
             n = 2
-            while note.casefold() in taken:
+            while fold(note) in taken:
                 note, n = f"{base} {n}", n + 1
-            self._by_key[key] = self.by_note[note] = Contact(note, person.name, key if "@" in key else "")
+            self._by_key[key] = self.by_note[note] = Contact(note, person.name, address)
         return self._by_key[key]
 
 

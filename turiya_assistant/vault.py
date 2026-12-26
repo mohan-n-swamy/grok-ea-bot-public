@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
-import unicodedata
 from pathlib import Path
 
-DEFAULT_PRIVATE = ("5.private", "0.capture")
+from .text import fold  # names are compared the way macOS and Windows disks compare them
+
+DEFAULT_PRIVATE = ("private", "0.capture")
 STATE = ".turiya-assistant/state.json"
 
 
@@ -19,22 +21,27 @@ class VaultError(Exception):
     pass
 
 
-def _fold(name: str) -> str:
-    """Compare names the way macOS and Windows disks do."""
-    return unicodedata.normalize("NFC", name).casefold()
+def _named_parts(path: Path) -> tuple[str, ...]:
+    """The parts of a path that somebody named. macOS keeps /etc, /tmp and /var inside its own /private."""
+    parts = path.parts
+    if sys.platform == "darwin" and parts[:2] == ("/", "private") and parts[2:3] in (("etc",), ("tmp",), ("var",)):
+        return parts[2:]
+    return parts
 
 
 class Vault:
     def __init__(self, root: Path, private: tuple[str, ...] = ()):
-        self.private = {_fold(p.strip().strip("/")) for p in (*DEFAULT_PRIVATE, *private)}
-        if any(not p or "/" in p for p in self.private):
-            raise VaultError("A private folder is given by its name, such as 5.private, and not by a path.")
-        self.root = Path(root).expanduser().resolve()
-        if self._is_private(self.root):
+        self.private = {fold(p.strip().strip("/")) for p in (*DEFAULT_PRIVATE, *private)}
+        if any(p in ("", ".", "..") or "/" in p or "\\" in p for p in self.private):
+            raise VaultError("A private folder is given by its name, such as Family, and not by a path.")
+        given = Path(root).expanduser().absolute()
+        # Check the path as given first: resolve() follows links, and a link can lead out of a private folder.
+        if self._is_private(given) or self._is_private(given.resolve()):
             raise VaultError("That folder is inside a private folder, so I will not open it.")
+        self.root = given.resolve()
 
     def _is_private(self, path: Path) -> bool:
-        return any(_fold(part) in self.private for part in path.parts)
+        return any(fold(part) in self.private for part in _named_parts(path))
 
     def _path(self, rel: str) -> Path:
         """The real path of a note. Follows links before it checks, so a link cannot lead into a private folder."""
@@ -57,7 +64,7 @@ class Vault:
         if path.exists() and path.read_bytes() == data:
             return False
         path.parent.mkdir(parents=True, exist_ok=True)
-        mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
+        mode = path.stat().st_mode & 0o777 if rel != STATE and path.exists() else 0o600
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".turiya-")
         try:
             with os.fdopen(fd, "wb") as f:
@@ -89,20 +96,26 @@ class Vault:
         """Every Markdown note, without entering private folders, hidden folders or linked folders."""
         found, todo = [], [self.root]
         while todo:
-            with os.scandir(todo.pop()) as entries:
-                for entry in entries:
-                    path = Path(entry.path)
-                    if entry.name.startswith(".") or _fold(entry.name) in self.private:
-                        continue
-                    if entry.is_dir(follow_symlinks=False):
-                        todo.append(path)
-                    elif entry.name.endswith(".md") and entry.is_file():
-                        rel = path.relative_to(self.root).as_posix()
-                        try:
-                            self._path(rel)
-                        except VaultError:
+            folder = todo.pop()
+            try:
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        path = Path(entry.path)
+                        if entry.name.startswith(".") or fold(entry.name) in self.private:
                             continue
-                        found.append(rel)
+                        if entry.is_dir(follow_symlinks=False):
+                            todo.append(path)
+                        # A link is skipped without a look at where it leads.
+                        elif entry.name.endswith(".md") and entry.is_file(follow_symlinks=False):
+                            rel = path.relative_to(self.root).as_posix()
+                            try:
+                                self._path(rel)
+                            except VaultError:
+                                continue
+                            found.append(rel)
+            except OSError:
+                if folder == self.root:  # "found nothing" would be untrue if the whole folder cannot be read
+                    raise
         return sorted(found)
 
     def load_state(self) -> dict:
@@ -113,4 +126,10 @@ class Vault:
         return state if isinstance(state, dict) else {}
 
     def save_state(self, state: dict) -> bool:
-        return self._write(STATE, (json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode())
+        """The state file holds copies of mail and chats, so only its owner may open it or its folder."""
+        path = self._path(STATE)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
+        changed = self._write(STATE, (json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode())
+        os.chmod(path, 0o600)  # also when nothing changed and an older run left it open to others
+        return changed
