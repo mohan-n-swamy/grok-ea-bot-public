@@ -6,10 +6,9 @@ picks days that exist: a series on the 31st has no date in April, and one on 29 
 from __future__ import annotations
 
 import re
-from calendar import monthrange
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import NamedTuple
 
 MAX_RULE = 1_000      # characters
 MAX_INTERVAL = 9_999
@@ -38,7 +37,8 @@ class Budget:
             raise Unread
 
 
-class Rule(NamedTuple):
+@dataclass(frozen=True)
+class Rule:
     freq: str
     interval: int
     count: int                          # 0: no limit
@@ -120,7 +120,8 @@ def _period_at(rule: Rule, first: date, day: date) -> int:
 
 
 def _month(year: int, month: int) -> tuple[date, date]:
-    return date(year, month, 1), date(year, month, monthrange(year, month)[1])
+    first = date(year, month, 1)
+    return first, (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
 
 
 def _period(rule: Rule, first: date, n: int) -> tuple[date, list[tuple[date, date]]]:
@@ -145,7 +146,7 @@ def _fits(rule: Rule, day: date, first: date, last: date) -> bool:
     if rule.months and day.month not in rule.months:
         return False
     if rule.month_days and day.day not in rule.month_days and (
-            day.day - monthrange(day.year, day.month)[1] - 1 not in rule.month_days):
+            day.day - _month(day.year, day.month)[1].day - 1 not in rule.month_days):
         return False
     weekday = day.weekday()
     return not rule.days or (0, weekday) in rule.days or (

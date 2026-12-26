@@ -8,8 +8,8 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
-from typing import NamedTuple
 
 from ..clock import named_zone
 from ..collect import Person, SourceError
@@ -83,7 +83,8 @@ def _events(data: bytes) -> list[dict[str, list]]:
     return found
 
 
-class Time(NamedTuple):
+@dataclass(frozen=True)
+class Time:
     wall: datetime    # as written, without a zone
     zone: tzinfo      # the zone it is written in, or ours if it names none
     whole_day: bool = False
@@ -141,7 +142,7 @@ def _listed(event: dict[str, list], name: str, start: Time, low: date, high: dat
                 except ValueError:
                     continue
                 bare = not (one.whole_day or one.fixed or params.get("TZID"))
-                yield one._replace(known=start.known, fixed=start.fixed) if bare else one
+                yield replace(one, known=start.known, fixed=start.fixed) if bare else one
 
 
 def _until(value: str, start: Time) -> datetime:
@@ -173,7 +174,7 @@ def _repeats(event: dict[str, list], start: Time, low: date, high: date, now: da
                 continue
             budget.spend(5 * len(days))
             for day in days:
-                one = start._replace(wall=datetime.combine(day, start.wall.time()))
+                one = replace(start, wall=datetime.combine(day, start.wall.time()))
                 found.setdefault(one.key(), one)
     except repeat.Unread:  # too many dates in a list
         whole = False
@@ -192,7 +193,7 @@ def _end(event: dict[str, list], first: Time, last: Time | None, start: Time) ->
         m = LENGTH.fullmatch(event["DURATION"][0][1].strip().upper()) if "DURATION" in event else None
         if m:
             weeks, days, hours, minutes, seconds = (int(n or 0) for n in m.groups())
-            until = start._replace(wall=start.wall + timedelta(weeks=weeks, days=days))
+            until = replace(start, wall=start.wall + timedelta(weeks=weeks, days=days))
             return until.instant() + timedelta(hours=hours, minutes=minutes, seconds=seconds)
     except OverflowError:
         pass
