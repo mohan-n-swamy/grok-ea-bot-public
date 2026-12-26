@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from .text import clean, fold
+from .text import clean, cut, fold
 from .vault import ARCHIVE, Vault, VaultError
 
 WORD = re.compile(r"[^\W_]+")
@@ -29,15 +29,16 @@ class Hit:
 
 def words(text: str) -> set[str]:
     """Lower-case words without fillers. A plural or "owes" matches its short form."""
-    text = re.sub(r"\]\([^)]*\)|\^[ti]-[0-9a-f]+|&(?:quot|amp|lt|gt);", " ", text)  # link targets, IDs, entities
+    text = re.sub(r"\]\([^)]*\)|\^[cti]-[0-9a-f]+|&(?:quot|amp|lt|gt);", " ", text)  # link targets, IDs, entities
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w
             for w in WORD.findall(text.casefold().replace("'s", "").replace("’s", "")) if w not in FILLER}
 
 
 def readable(line: str) -> str:
     """A note line for the terminal: no list mark or ID, and no links, since they only work inside the note."""
-    line = re.sub(r"\[([^\]]*)\]\((?:<[^>]*>|[^)]*)\)", r"\1", line)
-    return re.sub(r"^\s*[-*] (?:\[.\] )?|\s*\^[ti]-[0-9a-f]+$", "", line)
+    # An escaped bracket is somebody's text and starts no link. Else a "](" in a quote could take its end away.
+    line = re.sub(r"(?<!\\)\[((?:\\.|[^\]\\])*)\]\((?:<[^>]*>|[^)]*)\)", r"\1", line)
+    return re.sub(r"^\s*[-*] (?:\[.\] )?|\s*\^[cti]-[0-9a-f]+$", "", line)
 
 
 def ask(vault: Vault, question: str, limit: int = 5) -> list[Hit]:
@@ -55,7 +56,7 @@ def ask(vault: Vault, question: str, limit: int = 5) -> list[Hit]:
                 title = clean(line.lstrip("#"))
                 heading = words(title)
             elif line.strip() and not line.startswith("<!--"):
-                rows.append((Hit(note, number, title, readable(clean(line, 1000))), words(line), name | heading))
+                rows.append((Hit(note, number, title, readable(cut(line, 1000))), words(line), name | heading))
     seen_in = Counter(w for _, on_line, around in rows for w in wanted & (on_line | around))
     scored = []
     for hit, on_line, around in rows:

@@ -13,6 +13,7 @@ git clone https://github.com/mohan-n-swamy/grok-ea-bot-public.git
 cd grok-ea-bot-public
 bin/turiya-assistant demo --out ./turiya-assistant-demo
 bin/turiya-assistant ask --vault ./turiya-assistant-demo "What do I owe Priya?"
+bin/turiya-assistant boot --vault ./turiya-assistant-demo
 ```
 
 You get a folder of plain Markdown files:
@@ -51,6 +52,22 @@ bin/turiya-assistant status   # show the last run again; changes nothing
 
 `status` shows for each step and source if it worked, when it last worked, how long it took and how many items it had. The same facts are in `.turiya-assistant/status.json` in the notes folder, which only you can open. Open Brain is optional: without it the status says "not configured", and nothing fails.
 
+## Use it with your AI
+
+Three commands are the door to your notes. They use no AI and no network, so you can change the AI you use at any time.
+
+| Command | What it does |
+|---|---|
+| `turiya-assistant boot` | Prints a short briefing: how fresh each source is, open to-dos with the late ones first, the morning brief, the daily note and your newest captures. `--json` prints JSON |
+| `turiya-assistant ask "QUESTION"` | Finds the lines in your notes that fit, and names the note |
+| `turiya-assistant capture "TEXT"` | Saves a thought in `Inbox.md`, with the time. `--person NAME` and `--tag WORD` help you find it. `capture -` reads the text from standard input |
+
+`boot` never prints more than 8,000 characters, or what you give with `--max-chars`. What does not fit is counted, with the note it is in. If there is no brief from today, it shows the newest one and says so.
+
+`capture` only adds. The same words again on the same day (UTC) are taken for a retry and are not added twice. It writes to `Inbox.md` and not to `0.capture`, because that folder is private.
+
+Copy the instructions for your AI: [Grok](docs/bots/grok.md), [Claude](docs/bots/claude.md), [Gemini](docs/bots/gemini.md) or [ChatGPT](docs/bots/chatgpt.md). **What the commands print goes to the company behind that AI.** ChatGPT in a browser cannot run commands, so there you paste the output yourself.
+
 ## How it works
 
 | Step | What it does |
@@ -80,10 +97,10 @@ bin/turiya-assistant settings   # show what is in use
 | Setting | Default | Used today by |
 |---|---|---|
 | `owner.name`, `owner.email` | not set | `run`, and `demo` when your own samples do not name the user |
-| `notes.folder` | not set | `run`, `status` and `ask`, when you leave out `--vault` |
+| `notes.folder` | not set | `run`, `status`, `boot`, `ask` and `capture`, when you leave out `--vault` |
 | `notes.private` | none | Every command. Added to `private` and `0.capture`, which are always on |
 | `notes.include_default_private` | `true` | `false` drops `private` and `0.capture`, so only your list is private |
-| `time.zone` | `auto`, the zone of this computer | `run`, and `demo` when your own samples do not fix the time |
+| `time.zone` | `auto`, the zone of this computer | `run`, `boot`, `capture`, and `demo` when your own samples do not fix the time |
 | `time.work_start`, `time.work_end` | `09:00`, `18:00` | `run` and `demo` mark meetings outside these hours |
 | `bots.names` | none | `run` names them when it says that the notes are ready |
 | `sources.folder` | not set | `run` |
@@ -162,6 +179,7 @@ Set your inputs in `.env` (see `.env.example` for every option):
 - **[High-Level Design (HLD)](docs/HLD.md)** — Mermaid architecture diagram, decisions, and scaling boundaries.
 - **[Low-Level Design & Runbook (LLD)](docs/LLD.md)** — Module map, `.env` contract, and operational runbook.
 - **[Connect Gmail and Google Calendar](docs/GOOGLE-SETUP.md)** — App password, private calendar address, and what is not tested yet.
+- **Instructions for your AI:** [Grok](docs/bots/grok.md), [Claude](docs/bots/claude.md), [Gemini](docs/bots/gemini.md), [ChatGPT](docs/bots/chatgpt.md) — What to paste so that it uses your notes.
 - **[2026 Research & Landscape Notes](docs/RESEARCH-2026.md)** — Ecosystem comparison, standards alignment, and modernization decisions.
 
 ## Search Keywords

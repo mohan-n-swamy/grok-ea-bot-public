@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from . import demo, file, route, settings, sources
+from . import demo, door, file, route, settings, sources
 from .answer import ask
 from .collect import Setup, SourceError
 from .settings import Settings, SettingsError
@@ -77,6 +77,7 @@ def _demo(args) -> int:
     print(f"  Morning brief   {result.brief}\n")
     print(f"{result.changed} notes changed. Nothing was sent. All the people and messages are invented.")
     print(f'Next: turiya-assistant ask --vault "{vault.root}" "What do I owe Priya?"')
+    print(f'What a bot reads first: turiya-assistant boot --vault "{vault.root}"')
     return _warn(result)
 
 
@@ -110,7 +111,7 @@ def _run(args) -> int:
     print(f"Notes are in {clean(str(vault.root), 4096)}\n\n{_report(result.status)}\n")
     print(f"{result.changed} notes changed. Nothing was sent.")
     if chosen.bots:
-        print(f"Your bots can read these notes with `turiya-assistant ask`: {clean(', '.join(chosen.bots))}")
+        print(f"Your bots can read these notes with `turiya-assistant boot` and `ask`: {clean(', '.join(chosen.bots))}")
     return _warn(result)
 
 
@@ -170,6 +171,33 @@ def _ask(args) -> int:
     return 0
 
 
+def _boot(args) -> int:
+    chosen = _settings(args)
+    out, there = door.boot(_notes(chosen), datetime.now(chosen.zone), args.max_chars, door.as_json if args.json else door.as_text)
+    print(out)
+    if not there:
+        print("There are no notes from this assistant here yet. Make them with: turiya-assistant run", file=sys.stderr)
+    return 0 if there else 1
+
+
+def _capture(args) -> int:
+    chosen = _settings(args)
+    vault, text = _notes(chosen), args.text
+    if text is None and sys.stdin.isatty():
+        raise VaultError("Nothing was saved: there is no text.")
+    if text in (None, "-"):  # a little more than fits, to see if there is too much
+        text = sys.stdin.buffer.read(4 * door.MAX_CAPTURE + 1).decode("utf-8", "surrogateescape").rstrip("\r\n")
+    key, new = door.capture(vault, text, datetime.now(chosen.zone), args.person, args.tag)
+    print(f"Saved in {door.INBOX} as ^{key}" if new else f"Already saved today in {door.INBOX} as ^{key}. Nothing was added.")
+    return 0
+
+
+def _size(value: str) -> int:
+    if not value.isascii() or not value.isdigit() or not door.LEAST <= int(value[:9]) <= door.MOST:
+        raise argparse.ArgumentTypeError(f"give a whole number from {door.LEAST} to {door.MOST}")
+    return int(value)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="turiya-assistant", description="Executive Assistant - Turiya version. It "
                                      "turns mail, calendar and chat files into notes, and answers from them. It sends "
@@ -204,6 +232,21 @@ def main(argv: list[str] | None = None) -> int:
     question.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")
     question.add_argument("question")
     question.set_defaults(run=_ask)
+
+    brief = commands.add_parser("boot", parents=[shared, timed], help="a short briefing from the notes, for a bot to start "
+                                "with; no AI or network, changes nothing")
+    brief.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")
+    brief.add_argument("--json", action="store_true", help="as JSON")
+    brief.add_argument("--max-chars", type=_size, default=door.MAX_CHARS, metavar="N",
+                       help=f"the most characters to print, {door.LEAST} to {door.MOST} (default: {door.MAX_CHARS})")
+    brief.set_defaults(run=_boot)
+
+    thought = commands.add_parser("capture", parents=[shared, timed], help=f"save a thought in {door.INBOX}; no AI or network")
+    thought.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")
+    thought.add_argument("--person", metavar="NAME", help="who it is about")
+    thought.add_argument("--tag", metavar="WORD", help="one word to find it by")
+    thought.add_argument("text", nargs="?", help="the words to save. Use -, or leave it out, to read them from standard input")
+    thought.set_defaults(run=_capture)
 
     show = commands.add_parser("settings", parents=[shared, timed], help="show the settings in use; changes nothing")
     show.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder")

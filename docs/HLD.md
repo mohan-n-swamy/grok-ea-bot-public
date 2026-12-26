@@ -9,7 +9,9 @@ flowchart LR
     S["Sources: calendar, mail, chat, folder of notes"] -->|read-only| C[Collect] --> U[Understand] --> F[File] --> Q[Answer] --> A["Act: propose only"]
     F --> N["Notes folder (Markdown)"]
     A -->|morning brief| N
-    N --> K["ask"]
+    N --> K["Door: boot, ask"] --> B["Any AI"]
+    B -->|capture| I["Inbox.md"]
+    H -.-> K
     C & U & F & Q & A -.-> H["status.json"]
     O["Open Brain, optional"] -.-> H
 ```
@@ -40,6 +42,13 @@ flowchart LR
 | A row is known by the ID at its end, in any month | The same row is never archived twice. A to-do is added again only if its tick has changed |
 | Rows are added before the closing marker, and nothing else in the archive is rewritten | What the person adds there stays |
 | Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
+| Bots use three commands and never the folder | Any AI can be swapped for another, and none needs access to mail, secrets or private folders |
+| `boot`, `ask` and `capture` use no AI and no network | The same notes give every bot the same briefing |
+| `boot` has a size limit, and its parts take turns until it is reached | A long to-do list cannot push out the brief, and what is left out is counted |
+| `boot` shows older notes when there are none from today, and says so | A bot that is told nothing may guess |
+| Captures go to `Inbox.md` in their own block | `0.capture` is private by default, and the assistant must not open it |
+| The same capture twice in one day (UTC) is one row | A bot that got no reply can safely try again |
+| `capture` holds a lock while it adds a row | Two bots may save at the same moment, and neither row may be lost |
 
 The sections below describe the older engine.
 

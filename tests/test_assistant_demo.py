@@ -993,7 +993,7 @@ class NoWayToSend(unittest.TestCase):
     """The scan covers the whole repo, this file too, so the banned names are put together from pieces."""
     CALLS = re.compile("|".join(("send" + r"Message\s*\(", "send" + r"mail\s*\(", "smtp" + "lib",
                                  "post" + r"Message\s*\(", r"(?:messages|drafts)\(\)\s*\." + "send")))
-    ALLOWED = {"__future__", "argparse", "collections", "contextlib", "dataclasses", "datetime", "hashlib", "html", "json", "math",
+    ALLOWED = {"__future__", "argparse", "collections", "contextlib", "dataclasses", "datetime", "fcntl", "hashlib", "html", "json", "math",
                "os", "pathlib", "re", "stat", "sys", "tempfile", "threading", "time", "tomllib", "unicodedata", "zoneinfo", "turiya_assistant"}
     # Only these two may use the network, and only to read.
     NETWORK = {"sources/web.py": {"http", "ipaddress", "socket", "ssl", "urllib"},

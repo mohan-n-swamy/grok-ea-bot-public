@@ -6,7 +6,7 @@ This document defines the module responsibilities, environment contract, and ope
 
 | Path | Responsibility |
 |---|---|
-| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo`, `run`, `status`, `ask` and `settings` commands |
+| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo`, `run`, `status`, `boot`, `ask`, `capture` and `settings` commands |
 | `turiya_assistant/settings.py`, `config.example.toml` | The settings file: read, checked, and refused if anything in it is wrong |
 | `turiya_assistant/clock.py` | Finds the time zone of this computer. `twin/` uses it too |
 | `turiya_assistant/route.py` | Runs the five steps for `demo` and `run`, and records their health |
@@ -20,6 +20,8 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
 | `turiya_assistant/file.py`, `text.py` | File: the four outputs, what goes to the archive, and the escaping of incoming text |
 | `turiya_assistant/answer.py` | Answer: word matching over the notes |
+| `turiya_assistant/door.py` | The door for bots: `boot` and `capture`. No network, and no file is opened except through `vault.py` |
+| `docs/bots/` | What to paste into each AI |
 | `turiya_assistant/act.py` | Act: proposals only |
 | `turiya_assistant/vault.py` | The only module that opens notes: private folders, links, markers, archive, state and status |
 | `turiya_assistant/samples/` | Invented sample data. `demo.json` sets the time and the user |
@@ -30,7 +32,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo, route, sources, filing and door, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
 
 ### `turiya-assistant` commands
 
@@ -40,6 +42,8 @@ This document defines the module responsibilities, environment contract, and ope
 | `run [--sample] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | As for `demo` |
 | `status [--vault DIR] [--config FILE] [--private NAME]` | `0` the last run finished, also when a source failed; `1` a step failed, or there was no run yet; `2` could not run |
 | `ask [--vault DIR] [--config FILE] [--private NAME] "QUESTION"` | `0` answered; `1` nothing found; `2` could not run |
+| `boot [--json] [--max-chars N] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` shown, also when a source is stale; `1` there are no notes from the assistant yet; `2` could not run |
+| `capture [--person NAME] [--tag WORD] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME] [TEXT or -]` | `0` saved, or saved before on the same day; `2` nothing was saved |
 | `settings [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` shown; `2` a setting is wrong |
 
 The environment variables it uses are the standard `HOME` and `TZ`, and the secrets `TURIYA_IMAP_PASSWORD` and `TURIYA_CALENDAR_ADDRESS`, only when mail or the online calendar is on. Python's own TLS settings, such as `SSL_CERT_FILE`, apply too. The table in section 2 is for the older engine.
@@ -51,7 +55,7 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | Setting | Default | Rule |
 |---|---|---|
 | `owner.name`, `owner.email` | not set | An address needs a name |
-| `notes.folder` | not set | A full path, or one that starts with `~/`. `--vault` wins. `run`, `status` and `ask` need the folder to exist |
+| `notes.folder` | not set | A full path, or one that starts with `~/`. `--vault` wins. `run`, `status`, `boot`, `ask` and `capture` need the folder to exist |
 | `notes.private` | `[]` | Folder names, not paths. Added to the built-in `private` and `0.capture`. `--private` adds more |
 | `notes.include_default_private` | `true` | `false` drops the two built-in names, so only `notes.private` and `--private` apply |
 | `time.zone` | `"auto"` | `auto` uses `TZ`, then `/etc/localtime`. `--timezone` wins |
@@ -86,9 +90,31 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 | `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
 | `title`, `text`, `link` | Text. Only a plain `https` link is written |
 
+### The door: `boot`, `ask` and `capture`
+
+`boot` reads `To-do.md`, `Inbox.md`, one note in `Briefs`, one in `Daily`, and `status.json`. It never opens a source or `state.json`, and it follows no links. A note that cannot be read is named in its place as "Not shown", and the other parts go on.
+
+| Part of `boot` | What is in it |
+|---|---|
+| `sources` | The last run, and each source. One that failed, or did not load today, is "not loaded since HH:MM" and comes first |
+| `todos` | Open boxes in `To-do.md`, also your own: `Late`, `Due in the next 7 days`, then `Later, or no date`. Dates are compared with today and not with the last run |
+| `brief` | The brief of today, or the newest before it with "NOT from today". Without what is due or waited for, which is in `todos` |
+| `daily` | The daily note, chosen in the same way, with your own lines. Without the meetings if the brief of that day has them |
+| `captures` | The newest five |
+
+A row has at most 300 characters. The parts take turns adding one row until `--max-chars` (2,000 to 50,000, default 8,000) is reached. The limit counts characters of the whole output, in text and in JSON.
+
+`--json` prints `version` (1), `now`, `today`, `notice`, `stale_sources` (names), `sections` and `how`. Each section has `name`, `title`, `see` (where the rest is), `rows` (each with `group` and `text`) and `left_out` (a count).
+
+`capture` adds one row at the end of the `x:capture` block in `Inbox.md`:
+
+`- 2026-03-02 08:30 · about Priya Shah · #lease · "The words." (2026-03-02T08:30:00Z) ^c-0123456789`
+
+The first time is local, the second is UTC. The ID is made from the UTC date, words, person and tag, so the same capture on the same day adds nothing. If you remove the row, it can be saved again. Line ends become spaces. At most 4,000 characters are taken; more, or nothing, is refused and writes nothing. The words are escaped and quoted like a message, and no address in them is opened. `Inbox.md` may not be a link. Captures take turns with a lock on `.turiya-assistant/lock`; an editor that saves `Inbox.md` in the same instant does not know that lock.
+
 ### Markers and the archive
 
-Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief` and `archive` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
+Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief`, `archive` and `capture` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
 
 `Archive/YYYY-MM.md` gets the rows that leave `To-do.md` and the "Mail, meetings and chats" of a person, under the day they were archived. The month is the one of the run.
 
