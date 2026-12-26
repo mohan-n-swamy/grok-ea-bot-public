@@ -127,7 +127,7 @@ def _since(stamp: str, now: datetime) -> str:
     return f"{when:%H:%M}" + ("" if when.date() == now.date() else f" on {file.short(when.date())} {when.year}")
 
 
-def _source(name: str, entry: dict, now: datetime) -> tuple[bool, str]:
+def source_health(name: str, entry: dict, now: datetime) -> tuple[bool, str]:
     """Is this source out of date, and its line. One that worked, but not today, is out of date too."""
     state, last, label = entry["state"], entry["last_ok"], clean(name, 40).capitalize()
     if state == OFF:
@@ -151,7 +151,7 @@ def _health(vault: Vault, now: datetime) -> tuple[list[dict], list[str]]:
             return [], []
     try:
         ran = f"Last run: {_since(status['run_at'], now)}" + ("" if status["ok"] is True else ". A step FAILED")
-        sources = [(name, *_source(name, entry, now)) for name, entry in sorted(status["sources"].items())]
+        sources = [(name, *source_health(name, entry, now)) for name, entry in sorted(status["sources"].items())]
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return [_row("The status file is damaged, so it is not known how fresh these notes are.")], []
     sources.sort(key=lambda s: not s[1])

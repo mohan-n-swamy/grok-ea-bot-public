@@ -6,9 +6,9 @@ Both connections only read. Mail and calendar are off until you set them.
 
 ## Before you start
 
-Set `owner.name` and `owner.email` in the [settings file](../README.md#settings). The address tells your own messages from other people's.
+`turiya-assistant setup` asks for all the settings on this page, and you make the secret files yourself as shown here. By hand, set `owner.name` and `owner.email` in the [settings file](../README.md#settings). The address tells your own messages from other people's.
 
-Never put a password or a private address in the settings file or on the command line. The assistant takes each one from an environment variable, or from a file that only you can open. The variable wins.
+Never put a password or a private address in the settings file or on the command line. The assistant takes each one from an environment variable, or from a file that only you can open. The variable wins. The background timer does not see your environment variables, so it needs the file.
 
 | Secret | Environment variable | Setting that names a file |
 |---|---|---|
@@ -74,6 +74,7 @@ If the address gets out, use **Reset** on the same page. To use an exported `.ic
 
 ```bash
 bin/turiya-assistant settings   # shows what is on, and no secret
+bin/turiya-assistant doctor     # checks the files and the form of the address, without the network
 bin/turiya-assistant run        # shows how each source did
 ```
 

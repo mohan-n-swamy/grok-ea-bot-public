@@ -8,12 +8,12 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from . import demo, door, file, route, settings, sources
+from . import demo, doctor, door, file, guide, route, settings, sources, timers
 from .answer import ask
 from .collect import Setup, SourceError
 from .settings import Settings, SettingsError
 from .text import clean
-from .vault import STATUS, Vault, VaultError, private_names
+from .vault import RUN_LOCK, STATUS, Vault, VaultError, private_names
 
 DEMO_FOLDER = Path("turiya-assistant-demo")
 
@@ -22,10 +22,10 @@ def _settings(args) -> Settings:
     """The settings file, with the flags on top. --private only ever adds, so a flag cannot open a private folder."""
     chosen = settings.load(args.config)
     chosen = replace(chosen, private=tuple(dict.fromkeys((*chosen.private, *args.private))))
-    if getattr(args, "timezone", None) is not None:
+    if vars(args).get("timezone") is not None:
         name, zone, found = settings.choose_zone(args.timezone)
         chosen = replace(chosen, zone_name=name, zone=zone, zone_found=found)
-    if getattr(args, "vault", None):
+    if vars(args).get("vault"):
         try:
             chosen = replace(chosen, vault=args.vault.expanduser())
         except RuntimeError as err:                                    # ~someone who has no home folder here
@@ -55,6 +55,7 @@ def _show(args) -> int:
             ("Private folders", ", ".join(chosen.private) or "none"),
             ("Time zone", chosen.zone_name + (" (from this computer)" if chosen.zone_found else "")),
             ("Working hours", f"{chosen.work_start} to {chosen.work_end}"),
+            ("Morning brief", chosen.brief or "not set"),
             ("Bots", ", ".join(chosen.bots) or "none"),
             ("Sources folder", str(chosen.sources or "not set")),
             ("Notes to read", ", ".join(map(str, chosen.folders)) or "not set"),
@@ -106,9 +107,10 @@ def _run(args) -> int:
         inbox = Vault(chosen.sources, chosen.private, "sources") if chosen.sources else None
         if inbox and not inbox.root.is_dir():
             raise VaultError(f"There is no sources folder at {inbox.root}")
-        now = datetime.now(chosen.zone).replace(tzinfo=None)
-        result = route.run(vault, sources.build(chosen, inbox, now), Setup(now, chosen.owner), chosen,
-                           route.open_brain(chosen))
+        with vault.lock(RUN_LOCK):  # the background timer may be at work on the same notes
+            now = datetime.now(chosen.zone).replace(tzinfo=None)
+            result = route.run(vault, sources.build(chosen, inbox, now), Setup(now, chosen.owner), chosen,
+                               route.open_brain(chosen))
     print(f"Notes are in {clean(str(vault.root), 4096)}\n\n{_report(result.status)}\n")
     print(f"{result.changed} notes changed. Nothing was sent.")
     if chosen.bots:
@@ -195,6 +197,27 @@ def _capture(args) -> int:
     return 0
 
 
+def _terminal(args) -> guide.Terminal:
+    if not args.yes and not sys.stdin.isatty():
+        raise VaultError("There is nobody here to ask. Run this in a terminal, or take the recommended answers with --yes.")
+    return guide.Terminal()
+
+
+def _setup(args) -> int:
+    return guide.setup(_terminal(args), args.config, args.vault, tuple(args.private), timers.this_computer(), args.yes,
+                       args.dry_run)
+
+
+def _undo(args) -> int:
+    return guide.undo(_terminal(args), args.config, timers.this_computer(), args.yes, args.dry_run)
+
+
+def _doctor(args) -> int:
+    checks = doctor.look(args.config, tuple(args.private), args.vault, timers.this_computer(), datetime.now().astimezone())
+    print(doctor.as_json(checks) if args.json else doctor.as_text(checks))
+    return 0 if doctor.healthy(checks) else 1
+
+
 def _size(value: str) -> int:
     digits = value.lstrip("0") or "0"
     if value.isascii() and value.isdigit() and len(digits) <= len(str(door.MOST)) and door.LEAST <= int(digits) <= door.MOST:
@@ -207,13 +230,32 @@ def main(argv: list[str] | None = None) -> int:
                                      "turns mail, calendar and chat files into notes, and answers from them. It sends "
                                      "nothing.")
     commands = parser.add_subparsers(dest="command", required=True)
-    shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--config", type=Path, metavar="FILE",
+    located = argparse.ArgumentParser(add_help=False)
+    located.add_argument("--config", "--settings", dest="config", type=Path, metavar="FILE",
                         help=f"the settings file (default: {' or '.join(settings.NAMES)} in {settings.FOLDER})")
+    shared = argparse.ArgumentParser(add_help=False, parents=[located])
     shared.add_argument("--private", action="append", default=[], metavar="NAME",
                         help="one more folder name never to open, on top of the private folders in the settings")
     timed = argparse.ArgumentParser(add_help=False)
     timed.add_argument("--timezone", metavar="ZONE", help="such as Europe/London, or auto for this computer's own")
+
+    asked = argparse.ArgumentParser(add_help=False)
+    asked.add_argument("--dry-run", action="store_true", help="show what would change, and change nothing")
+    asked.add_argument("--yes", action="store_true", help="ask nothing")
+
+    first = commands.add_parser("setup", parents=[shared, asked], help="a guided setup: asks, shows what it will change, "
+                                "and writes after a yes; no AI or network")
+    first.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder to recommend")
+    first.set_defaults(run=_setup)
+
+    back = commands.add_parser("undo", parents=[located, asked], help="take back what setup did; keeps your notes")
+    back.set_defaults(run=_undo)
+
+    check = commands.add_parser("doctor", parents=[shared], help="check everything and say how to mend it; no AI or "
+                                "network, changes nothing")
+    check.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")
+    check.add_argument("--json", action="store_true", help="as JSON")
+    check.set_defaults(run=_doctor)
 
     sample = commands.add_parser("demo", parents=[shared, timed], help="build a sample notes folder; no login, AI or network")
     sample.add_argument("--out", type=Path, default=DEMO_FOLDER, metavar="DIR",

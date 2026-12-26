@@ -8,6 +8,7 @@ capabilities:
   - "One settings file (`config.example.toml`) for the owner, notes folder, private folders, time zone, working hours, bot names and sources. A wrong setting is refused."
   - "`turiya-assistant run` takes your folder of notes, calendar (`.ics` file or private link), IMAP mail and chat files through five steps, read-only and each with a time limit, and `turiya-assistant status` shows the health of each step and source. A broken source does not stop the others, and Open Brain is optional."
   - "`turiya-assistant boot` gives a bot a short briefing from the notes, `ask` looks things up and `capture` saves a thought, all offline. Short instructions for Grok, Claude, Gemini and ChatGPT are in `docs/bots/`."
+  - "`turiya-assistant setup` asks at most seven questions, shows every file it will change, and writes only after a yes. It can add a background timer (systemd or launchd, off unless chosen). `turiya-assistant doctor` checks everything offline, and `turiya-assistant undo` takes setup back and keeps your notes."
   - "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates."
   - "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments."
   - "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`)."
@@ -30,6 +31,7 @@ quickstart:
   - "bin/turiya-assistant demo --out ./turiya-assistant-demo   # build sample notes; no login, AI or network"
   - "bin/turiya-assistant ask --vault ./turiya-assistant-demo \"What do I owe Priya?\"   # answer from the notes"
   - "bin/turiya-assistant boot --vault ./turiya-assistant-demo   # the briefing a bot reads first"
+  - "bin/turiya-assistant setup --dry-run   # what the guided setup would do; writes nothing"
   - "bin/turiya-assistant status --vault ./turiya-assistant-demo   # health of each step and source"
   - "python3 bin/ea-demo.py                  # run zero-credential shadow triage simulation"
   - "python3 ea_shadow/run.py || true        # verify fail-closed preflight exit 78 until SOURCE.md is configured"
@@ -48,9 +50,10 @@ Giving an autonomous LLM direct write access to your email, calendar, and notes 
 
 <architecture_map>
 Key modules and entry points in this repository:
-  - `bin/turiya-assistant`: The `demo`, `run`, `status`, `boot`, `ask`, `capture` and `settings` commands
+  - `bin/turiya-assistant`: The `setup`, `doctor`, `undo`, `demo`, `run`, `status`, `boot`, `ask`, `capture` and `settings` commands
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `door.py` holds `boot` and `capture`; `vault.py` is the only module that opens notes
+  - `turiya_assistant/guide.py`, `edit.py`, `own.py`, `timers.py`, `doctor.py`: `setup` and `undo`, the change of a settings file, our files outside the notes, the background timer, and the checks
   - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, and `web.py` for the private calendar link
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
@@ -59,11 +62,11 @@ Key modules and entry points in this repository:
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo, route, sources, filing and door, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources, filing and door, setup and undo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 </architecture_map>
 
 <inputs_and_configuration>
-The `turiya-assistant` command reads `~/.config/turiya-assistant/config.toml` (copied from `config.example.toml`). For the older engine, every organization-specific value enters through `.env` (copied from `.env.example`) or external adapter files. No source edit is needed to change organization names, endpoints, database URLs, webhook secrets, or thresholds.
+The `turiya-assistant` command reads `~/.config/turiya-assistant/config.toml` (made by `turiya-assistant setup`, or copied from `config.example.toml`). For the older engine, every organization-specific value enters through `.env` (copied from `.env.example`) or external adapter files. No source edit is needed to change organization names, endpoints, database URLs, webhook secrets, or thresholds.
 </inputs_and_configuration>
 
 <adaptation_playbook>

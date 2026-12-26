@@ -59,7 +59,8 @@ class _Connection(http.client.HTTPSConnection):
             raise
 
 
-def fetch(address: str, limit: int, timeout: float) -> bytes:
+def check(address: str) -> tuple[str, int, str]:
+    """Host, port and the rest of an https address, or an error. Nothing is connected or looked up."""
     try:
         url = urlsplit(address)
         host, port = url.hostname, 443 if url.port is None else url.port
@@ -70,9 +71,14 @@ def fetch(address: str, limit: int, timeout: float) -> bytes:
         raise SourceError("the address must start with https://")
     if not host or port == 0 or url.username is not None or url.password is not None or any(ch <= " " or ch == "\x7f" for ch in address):
         raise SourceError("the address is not a web address")
+    return host, port, (url.path or "/") + (f"?{url.query}" if url.query else "")
+
+
+def fetch(address: str, limit: int, timeout: float) -> bytes:
+    host, port, target = check(address)
     connection, answer = _Connection(host, port, timeout), None
     try:
-        connection.request("GET", (url.path or "/") + (f"?{url.query}" if url.query else ""),
+        connection.request("GET", target,
                            headers={"User-Agent": "turiya-assistant", "Accept": "text/calendar"})
         answer = connection.getresponse()
         if 300 <= answer.status < 400:  # it could lead to a private network

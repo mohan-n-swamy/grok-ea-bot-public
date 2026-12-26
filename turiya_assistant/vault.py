@@ -23,6 +23,7 @@ OWN = ".turiya-assistant"           # our own folder in the notes folder, for it
 STATE = f"{OWN}/state.json"        # the last good records of each source
 STATUS = f"{OWN}/status.json"      # the health of each step and source
 LOCK = f"{OWN}/lock"              # held while a thought is saved
+RUN_LOCK = f"{OWN}/run.lock"      # held by `run`, because the timer and the person may start it at the same moment
 ARCHIVE = "Archive"                # one note for each month, such as Archive/2026-03.md
 MONTH = re.compile(r"\d{4}-\d{2}\.md")
 MAX_LINKS = 40  # as many as Linux follows
@@ -448,15 +449,15 @@ class Vault:
         return path
 
     @contextmanager
-    def lock(self):
+    def lock(self, rel: str = LOCK):
         """One at a time, for a note that is read, added to and written back. Two bots may save at the same moment."""
-        path = self._no_links(LOCK)
+        path = self._no_links(rel)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(path.parent, 0o700)
         fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise VaultError(f"{LOCK}: this is not a file, so I will not use it")
+                raise VaultError(f"{rel}: this is not a file, so I will not use it")
             os.fchmod(fd, 0o600)  # also one that was there already, open to others
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
