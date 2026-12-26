@@ -68,7 +68,7 @@ Key modules and entry points in this repository:
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 </architecture_map>
 
 <inputs_and_configuration>
@@ -153,7 +153,7 @@ python3 -m unittest discover -s tests   # run every test
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 
 ## Invariants
 
@@ -161,7 +161,7 @@ python3 -m unittest discover -s tests   # run every test
 2. Deterministic business logic belongs in code and lookup tables, not inside LLM prompts.
 3. Update `docs/HLD.md`, `docs/LLD.md`, and `.env.example` in the same commit whenever an interface or environment variable changes.
 4. Run the repository smoke check and secret scan before opening a pull request.
-5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file and `/etc/localtime`. Only `sources/web.py` and `sources/imap.py` may use the network, and only to read. A password or private address never goes into the settings, a note, the status, an error or the output. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written.
+5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file and `/etc/localtime`. Only `sources/web.py` and `sources/imap.py` may use the network, and only to read. A password or private address never goes into the settings, a note, the status, an error or the output. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written. Nothing is deleted: a row that leaves the to-do list or a person's history is written to `Archive/` first.
 6. No real person, employer or machine name anywhere in the repo. `tests/test_assistant_demo.py` checks for the known ones. `LICENSE` is the one exception.
 
 ---
@@ -172,7 +172,7 @@ python3 -m unittest discover -s tests   # run every test
 
 **Promise:** it reads your mail, calendar and chats, writes what matters into your own notes, and any AI you use can answer from them.
 
-**Today the demo and the route are built.** So are three real sources: a folder of notes, a calendar and a mailbox. They only read, and they have not been tested against a live Google account. Section 5 shows what is done and what is not.
+**Today the demo, the route and the filing are built.** So are three real sources: a folder of notes, a calendar and a mailbox. They only read, and they have not been tested against a live Google account. Section 5 shows what is done and what is not.
 
 ## 1. Problem
 
@@ -191,16 +191,18 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 |---|---|---|
 | **Collect** | Reads each source, read-only | A folder of notes, a calendar, a mailbox, and files in the form of the samples |
 | **Understand** | Links each item to a person and a next step | Plain rules, no AI: "please" is a request, "I will" is a promise |
-| **File** | Writes the notes | Daily note, person notes, to-do list, morning brief |
+| **File** | Writes the notes | Daily note, person notes, to-do list, morning brief, and a monthly archive |
 | **Answer** | Answers questions from the notes | `turiya-assistant ask`, by matching words |
 | **Act** | Proposes actions | Lines under "Suggested actions" in the brief. Nothing can carry them out |
 
 ## 4. Rules it keeps
 
-| Rule | How it is tested (`tests/test_assistant_demo.py`, `tests/test_assistant_route.py`, `tests/test_assistant_sources.py`) |
+| Rule | How it is tested (`tests/test_assistant_demo.py`, `tests/test_assistant_route.py`, `tests/test_assistant_sources.py`, `tests/test_assistant_filing.py`) |
 |---|---|
 | The notes are plain Markdown and work without Obsidian | The four outputs are built with no other program |
-| It changes only what is between its `x:NAME` markers | Text around the markers stays the same, byte for byte |
+| It changes only what is between its `x:NAME` markers | Text around the markers stays the same, byte for byte. With damaged markers, ten kinds of them, the whole note does |
+| It archives and never deletes | What leaves the to-do list or a person's history is in `Archive/` once, also after more runs. If the archive cannot be written, nothing leaves |
+| Its links stay in the notes folder and out of private folders | Every link in a finished run is followed. A link that breaks the rule is written as plain text |
 | It never opens a private folder (`private` and `0.capture` unless you drop them, your own list, and any you add with `--private`) | A trace of every file and folder the command opens, and chains of links that pass through a private folder |
 | If one source fails, the others finish | The daily note says "not loaded since HH:MM". Ten kinds of fault in one source are tried, and one that hangs is marked "timed out" |
 | Open Brain is optional | The notes are the same without it, with it, and when it breaks. The route never counts as failed because of it |
@@ -221,7 +223,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 | 2 | Settings file: folders, private folders, time zone, working hours, bot names | **Built** |
 | 3 | Route: `run` and `status` take the five steps, with each source and Open Brain optional | **Built** |
 | 4 | Real sources: folder, calendar, Gmail | **Built**, read-only. Not tested against a live Google account. Google sign-in (OAuth) is not built |
-| 5 | Filing in a real notes folder, with an archive | Not built |
+| 5 | Filing in a real notes folder, with an archive | **Built** |
 | 6 | Door for bots: `boot`, `ask` and `capture`, with instructions for each AI | Only `ask` |
 | 7 | Setup guide, background timer, `doctor`, `undo` | Not built |
 | 8 | WhatsApp: read-only, off until chosen, with its risks explained | Not built, comes last |
@@ -237,7 +239,9 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 - Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Calendar: the 2,000 events nearest to now, and 50 people invited to each. Your own notes make no to-dos.
 - A calendar address that redirects is refused.
 - Open Brain has a place in the route and the status, but no adapter ships yet.
-- A to-do disappears from the list when its message is no longer in the source. The archive in part 5 fixes this.
+- A to-do moves to the archive when its message is no longer in the source, also if nobody ticked it. The archive is a record and not a second to-do list.
+- The note of a person with no message left in your sources stays as it was, with the to-dos it had then.
+- Daily notes and briefs are not archived: each day has its own file and keeps it.
 - On Python 3.9 and 3.10 the settings file must be JSON.
 
 ## 7. Not in the first version
@@ -254,7 +258,7 @@ The older GTD engine (`twin/`) and action broker (`ea_shadow/`) are separate fro
 
 # PR-FAQ: Executive Assistant - Turiya version
 
-The press release describes the first full version. **Today the demo and the route are built.** It can read a folder of notes, a calendar and a mailbox. Those connections have not been tested against a live Google account.
+The press release describes the first full version. **Today the demo, the route and the filing are built.** It can read a folder of notes, a calendar and a mailbox. Those connections have not been tested against a live Google account.
 
 ## Press release (written ahead of the release)
 
@@ -279,10 +283,13 @@ No. It opens the mail folder read-only, and asks for messages in the way that le
 It comes last and will be off until you choose it. It needs an unofficial library that WhatsApp does not support, so your account could be restricted. Setup will say this before you decide. It will only read.
 
 **Will it change my own writing?**
-It writes only between its own markers, such as `<!-- x:todo -->` and `<!-- /x:todo -->`. Everything outside them stays as it was. The text between the markers is rewritten on each run, except that ticked boxes in the to-do list stay ticked.
+It writes only between its own markers, such as `<!-- x:todo -->` and `<!-- /x:todo -->`. Everything outside them stays as it was. The text between the markers is rewritten on each run, except that ticked boxes in the to-do list stay ticked. A list row that you add there yourself goes to the archive. If the markers in a note are damaged, the assistant leaves that note alone and says so.
+
+**What happens to old to-dos and messages?**
+They move to a monthly note, such as `Archive/2026-03.md`, when their message is no longer in your sources. That includes to-dos you have not ticked, so look there if one is missing. Ticks go along, and come back if the to-do does. Nothing is deleted, and nothing in the archive is changed.
 
 **Can I keep folders away from it?**
-Yes. It never opens folders named `private` or `0.capture`. Add your own in the settings file or with `--private NAME`. Only `include_default_private = false` in the settings file drops the two built-in names. A link that passes through a private folder is refused as well.
+Yes. It never opens folders named `private` or `0.capture`. Add your own in the settings file or with `--private NAME`. Only `include_default_private = false` in the settings file drops the two built-in names. A link that passes through a private folder is refused as well, and the notes never link into one.
 
 **Do I need Obsidian, Open Brain or a particular AI?**
 No. You need Python 3.9 or newer.
@@ -327,7 +334,7 @@ flowchart LR
     O["Open Brain, optional"] -.-> H
 ```
 
-`route.py` runs the steps in this order, for both `demo` and `run`. File writes the daily note, person notes and to-do list. Answer checks that they can be read back, because `ask` reads nothing else. Act writes the morning brief, which holds its proposals.
+`route.py` runs the steps in this order, for both `demo` and `run`. File archives what is about to leave, then writes the daily note, person notes and to-do list. Answer checks that they can be read back, because `ask` reads nothing else. Act writes the morning brief, which holds its proposals.
 
 | Decision | Reason |
 |---|---|
@@ -347,7 +354,12 @@ flowchart LR
 | Secrets come from the environment or a file with mode `0600` | A settings file gets copied and shared |
 | Open Brain is not a step | It cannot make the route fail. Its state is "not configured", "optional: unavailable" or "ok" |
 | A status that differs only in durations is not written | The same run twice changes no file |
-| Damaged markers stop that one note | Guessing where a block ends could destroy the person's text |
+| Damaged markers stop that one note | Guessing where a block ends could destroy the person's text. Markers that are almost right, such as `<!--x:todo-->`, count as damaged too |
+| The archive is written before the notes, and compares with what the notes say now | A crash in between repeats a step and loses nothing. The state file could be damaged; the note is what the person sees |
+| If the archive fails, the notes that would lose a row are not written | A list that is out of date for a day is better than a to-do that is gone |
+| A row is known by the ID at its end, in any month | The same row is never archived twice. A to-do is added again only if its tick has changed |
+| Rows are added before the closing marker, and nothing else in the archive is rewritten | What the person adds there stays |
+| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
 
 The sections below describe the older engine.
 
@@ -406,10 +418,10 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/sources/web.py` | Fetches the private calendar address: `https` only, public addresses only, no redirects |
 | `turiya_assistant/sources/imap.py` | The mailbox, read-only |
 | `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
-| `turiya_assistant/file.py`, `text.py` | File: the four outputs, and the escaping of incoming text |
+| `turiya_assistant/file.py`, `text.py` | File: the four outputs, what goes to the archive, and the escaping of incoming text |
 | `turiya_assistant/answer.py` | Answer: word matching over the notes |
 | `turiya_assistant/act.py` | Act: proposals only |
-| `turiya_assistant/vault.py` | The only module that opens notes: private folders, markers, state and status |
+| `turiya_assistant/vault.py` | The only module that opens notes: private folders, links, markers, archive, state and status |
 | `turiya_assistant/samples/` | Invented sample data. `demo.json` sets the time and the user |
 | `twin/desk.py` | Core GTD matter triage, status transitions, and action-item extraction |
 | `twin/meetings.py` | Calendar invite reader and attendee-context pre-meeting brief generator |
@@ -418,7 +430,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | Tests covering the assistant demo, route and sources, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
 
 ### `turiya-assistant` commands
 
@@ -446,7 +458,7 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Meetings outside them are marked in the daily note and the brief |
 | `bots.names` | `[]` | Shown at the end of `run` |
 | `sources.folder` | not set | A full path, or one that starts with `~/`. May hold `calendar.json`, `mail.json` and `chat.json` for `run`, which needs the folder to exist. A real calendar or mailbox replaces its file |
-| `sources.off` | `[]` | `calendar`, `mail`, `chat` or `folder`. Drops the stored copies of its messages, so its to-dos leave the list |
+| `sources.off` | `[]` | `calendar`, `mail`, `chat` or `folder`. Drops the stored copies of its messages, so its to-dos leave the list for the archive |
 | `sources.timeout` | `15` | Seconds for each source, 1 to 600 |
 | `sources.days` | `7` | 1 to 90. How far back mail and notes go, and the calendar both ways |
 | `folder.paths` | `[]` | Full paths. Private folders, hidden folders and links inside them are never opened |
@@ -473,6 +485,22 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 | `all_day` | Optional. `true` for an event without hours |
 | `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
 | `title`, `text`, `link` | Text. Only a plain `https` link is written |
+
+### Markers and the archive
+
+Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief` and `archive` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
+
+`Archive/YYYY-MM.md` gets the rows that leave `To-do.md` and the "Mail, meetings and chats" of a person, under the day they were archived. The month is the one of the run.
+
+| Part of a row | Meaning |
+|---|---|
+| `[ ]` or `[x]` | A to-do, and if it was ticked |
+| `You owe`, `Waiting for others`, or names | The list it was in, or the people whose notes it was in |
+| `^t-…`, `^i-…` | The ID of a to-do or a message. A row whose ID is in any monthly note is not added again, unless its tick has changed |
+
+`Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are. If `Archive` cannot be read, `To-do.md` stays as it is too, because a ticked to-do may come back from there.
+
+In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text.
 
 ### `.turiya-assistant/status.json`
 

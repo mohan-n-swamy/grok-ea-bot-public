@@ -34,7 +34,7 @@ python3 -m unittest discover -s tests   # run every test
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 
 ## Invariants
 
@@ -42,5 +42,5 @@ python3 -m unittest discover -s tests   # run every test
 2. Deterministic business logic belongs in code and lookup tables, not inside LLM prompts.
 3. Update `docs/HLD.md`, `docs/LLD.md`, and `.env.example` in the same commit whenever an interface or environment variable changes.
 4. Run the repository smoke check and secret scan before opening a pull request.
-5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file and `/etc/localtime`. Only `sources/web.py` and `sources/imap.py` may use the network, and only to read. A password or private address never goes into the settings, a note, the status, an error or the output. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written.
+5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file and `/etc/localtime`. Only `sources/web.py` and `sources/imap.py` may use the network, and only to read. A password or private address never goes into the settings, a note, the status, an error or the output. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written. Nothing is deleted: a row that leaves the to-do list or a person's history is written to `Archive/` first.
 6. No real person, employer or machine name anywhere in the repo. `tests/test_assistant_demo.py` checks for the known ones. `LICENSE` is the one exception.

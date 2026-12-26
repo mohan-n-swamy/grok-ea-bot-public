@@ -1,6 +1,6 @@
 # PR-FAQ: Executive Assistant - Turiya version
 
-The press release describes the first full version. **Today the demo and the route are built.** It can read a folder of notes, a calendar and a mailbox. Those connections have not been tested against a live Google account.
+The press release describes the first full version. **Today the demo, the route and the filing are built.** It can read a folder of notes, a calendar and a mailbox. Those connections have not been tested against a live Google account.
 
 ## Press release (written ahead of the release)
 
@@ -25,10 +25,13 @@ No. It opens the mail folder read-only, and asks for messages in the way that le
 It comes last and will be off until you choose it. It needs an unofficial library that WhatsApp does not support, so your account could be restricted. Setup will say this before you decide. It will only read.
 
 **Will it change my own writing?**
-It writes only between its own markers, such as `<!-- x:todo -->` and `<!-- /x:todo -->`. Everything outside them stays as it was. The text between the markers is rewritten on each run, except that ticked boxes in the to-do list stay ticked.
+It writes only between its own markers, such as `<!-- x:todo -->` and `<!-- /x:todo -->`. Everything outside them stays as it was. The text between the markers is rewritten on each run, except that ticked boxes in the to-do list stay ticked. A list row that you add there yourself goes to the archive. If the markers in a note are damaged, the assistant leaves that note alone and says so.
+
+**What happens to old to-dos and messages?**
+They move to a monthly note, such as `Archive/2026-03.md`, when their message is no longer in your sources. That includes to-dos you have not ticked, so look there if one is missing. Ticks go along, and come back if the to-do does. Nothing is deleted, and nothing in the archive is changed.
 
 **Can I keep folders away from it?**
-Yes. It never opens folders named `private` or `0.capture`. Add your own in the settings file or with `--private NAME`. Only `include_default_private = false` in the settings file drops the two built-in names. A link that passes through a private folder is refused as well.
+Yes. It never opens folders named `private` or `0.capture`. Add your own in the settings file or with `--private NAME`. Only `include_default_private = false` in the settings file drops the two built-in names. A link that passes through a private folder is refused as well, and the notes never link into one.
 
 **Do I need Obsidian, Open Brain or a particular AI?**
 No. You need Python 3.9 or newer.
