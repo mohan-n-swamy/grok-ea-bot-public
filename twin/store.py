@@ -157,7 +157,7 @@ def restore(jsonl_gz, db_path):
     return con
 
 
-# ---------- conflicts: persisted until Mohan acknowledges them (design-qa pass 4) ----------
+# ---------- conflicts: persisted until the owner acknowledges them (design-qa pass 4) ----------
 
 def add_conflicts(con, msgs, aid_of=lambda m: None):
     """Store each new conflict once; an open conflict with the same message is not duplicated."""

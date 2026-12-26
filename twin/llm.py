@@ -1,10 +1,11 @@
-"""Extraction model: Apple Foundation Models (fm CLI) on the Mac mini over ssh (Mohan 2026-10-25: "either fm or laya").
+"""Extraction model: Apple Foundation Models (fm CLI) on the Mac mini over ssh (owner decision 2026-10-25).
 
 Same route as mcp-brain-router's apple-fm tier: ssh BatchMode to host `mini` (override GTD_TWIN_FM_HOST),
 `fm respond --no-stream`, task in --instructions, prompt on stdin. Returns None on any failure so the caller
 falls back to a rule suggestion and retries next run. No API key, no network service beyond ssh.
 """
 import json, os, re, shlex, socket, subprocess, time, urllib.parse, urllib.request
+from . import config
 
 HOST = os.environ.get("GTD_TWIN_FM_HOST", "mini")
 TIMEOUT_S = 60
@@ -12,14 +13,14 @@ MAX_PROMPT_CHARS = 9000            # fm's on-device context is small; the body i
 INSTRUCTIONS = ("You extract commitments from one email. Use only the text you are given. "
                 "Reply with one JSON object and nothing else.")
 LAST_ERROR = None
-# Fallback (EA go 16 Nov 2026 14:11 IST): when fm on the mini is unreachable, a small instruct model on this host's
+# Fallback (EA go 16 Nov 2026): when fm on the mini is unreachable, a small instruct model on this host's
 # own ollama. Same redacted prompt, same JSON shape check. Off unless GTD_TWIN_OLLAMA_FALLBACK=1. The URL must point
 # at an address of THIS host (loopback or a local interface), so mail text never leaves the machine.
 FALLBACK = os.environ.get("GTD_TWIN_OLLAMA_FALLBACK") == "1"
 OLLAMA_URL = os.environ.get("GTD_TWIN_OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.environ.get("GTD_TWIN_OLLAMA_MODEL", "qwen2.5:3b-instruct")
 OLLAMA_TIMEOUT_S = int(os.environ.get("GTD_TWIN_OLLAMA_TIMEOUT", "120"))
-# Mohan 23 Nov 2026 12:49 IST: "use worker_node for everything that needs to run continuously". GTD_TWIN_LLM_BACKEND=ollama
+# Owner decision 23 Nov 2026: everything that runs continuously runs on worker_node. GTD_TWIN_LLM_BACKEND=ollama
 # makes this host's model the primary (no fm probe, no ssh to the mini); default "fm" keeps fm first, fallback optional.
 BACKEND = os.environ.get("GTD_TWIN_LLM_BACKEND", "fm")
 # Threads must match the container's CPU share: the default runner on worker_node-inference (2 CPUs) oversubscribed and
@@ -67,9 +68,9 @@ def shape_error(obj):
 JUNK = re.compile(r"^\W*(none|n/?a|null|nil|nothing|no action|-|tbd|unknown)\W*$", re.I)
 
 def junk_text(t):
-    """Text that is not a usable next action: None/N/A-style, under 3 words, or a third-person rule ("Mohan must ...")."""
+    """Text that is not a usable next action: None/N/A-style, under 3 words, or a third-person rule about the owner ("Owner must ...")."""
     t = (t or "").strip()
-    return bool(JUNK.match(t) or len(re.findall(r"[A-Za-z0-9\u0900-\u097F]+", t)) < 3 or re.match(r"^mohan\b", t, re.I))
+    return bool(JUNK.match(t) or len(re.findall(r"[A-Za-z0-9\u0900-\u097F]+", t)) < 3 or re.match(re.escape(config.OWNER) + r"(?!\w)", t, re.I))
 
 def _fm_reachable():
     """Short TCP connect to the ssh endpoint of HOST (from `ssh -G`), once per process."""

@@ -10,3 +10,5 @@ __pycache__/
 dist/
 .DS_Store
 turiya-assistant-demo/
+/config.toml
+/config.json

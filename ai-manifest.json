@@ -39,6 +39,7 @@
   ],
   "capabilities": [
     "`turiya-assistant demo` builds a daily note, person notes, a to-do list and a morning brief from sample data, and `turiya-assistant ask` answers from them, with no login, AI or network (`turiya_assistant/`).",
+    "One settings file (`config.example.toml`) for the owner, notes folder, private folders, time zone, working hours and bot names. A wrong setting is refused.",
     "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates.",
     "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments.",
     "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`).",
@@ -81,6 +82,14 @@
     {
       "name": "LLM_PROVIDER",
       "default": "grok"
+    },
+    {
+      "name": "GTD_OWNER_NAME",
+      "default": "Owner"
+    },
+    {
+      "name": "GTD_TWIN_TZ",
+      "default": ""
     }
   ],
   "quickstart": [
@@ -92,7 +101,7 @@
   ],
   "author": {
     "@type": "Person",
-    "name": "Mohan N",
+    "name": "mohan-n-swamy",
     "url": "https://github.com/mohan-n-swamy"
   }
 }

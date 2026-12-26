@@ -115,6 +115,14 @@ def _tasks(item: Item, me: Person, who: tuple[str, ...]):
         yield Task(task_id, mine, not request, who[0], clean(sentence), due_date(sentence, item.time.date()), item)
 
 
+def aimed_at_ai(item: Item) -> bool:
+    """The text or a name in it reads like an order to an AI. Senders choose their own names, so those count too."""
+    texts = [clean(f"{item.title} {item.text}", 100_000)]
+    for person in (item.sender, *item.to):
+        texts += [clean(person.name, 100_000), file_name(person.name)]  # as sent, and as written in the notes
+    return any(AIMED_AT_AI.search(text) for text in texts)
+
+
 def understand(items: list[Item], me: Person) -> Picture:
     items = sorted(items, key=lambda i: (i.time, i.source, i.id))
     contacts = _Contacts([p for i in items for p in (i.sender, *i.to)])
@@ -128,7 +136,7 @@ def understand(items: list[Item], me: Person) -> Picture:
                     met.append(contact)
                     contact.items.append(item)
         others[item] = tuple(c.note for c in met)
-        if AIMED_AT_AI.search(clean(f"{item.title} {item.text}", 100_000)):
+        if aimed_at_ai(item):
             flagged.add(item)
         else:
             tasks.extend(_tasks(item, me, others[item]))

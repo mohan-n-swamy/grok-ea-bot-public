@@ -15,7 +15,9 @@ Act runs before File because its proposals are written into the morning brief.
 | Decision | Reason |
 |---|---|
 | No function can carry out a proposal | A hostile message has nothing to trigger. The assistant does not use `ActionBroker`, which has a live mode |
-| One module (`vault.py`) opens notes | Private folders and markers are checked in one place, after links are followed |
+| One module (`vault.py`) opens notes | Private folders and markers are checked in one place. Links are followed one at a time, and each stop on the way is checked before it is opened |
+| A wrong setting stops the command | Skipping a misspelled `private` would open the folder it was meant to protect |
+| Check names as well as text for orders to an AI | Senders choose their own names. The label is a hint; the safety is that nothing can act |
 | Escape incoming text when it is written | A message cannot close a marker, start a task, load a remote image or run a query in a notes app |
 | Keep each source's last good records in `.turiya-assistant/state.json` | When a source fails, its tasks stay and the note can say when it last worked. This file holds message text, so treat it like the notes |
 | Damaged markers stop that one note | Guessing where a block ends could destroy the person's text |

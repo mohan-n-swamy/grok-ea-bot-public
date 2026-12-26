@@ -6,7 +6,9 @@ This document defines the module responsibilities, environment contract, and ope
 
 | Path | Responsibility |
 |---|---|
-| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo` and `ask` commands |
+| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo`, `ask` and `settings` commands |
+| `turiya_assistant/settings.py`, `config.example.toml` | The settings file: read, checked, and refused if anything in it is wrong |
+| `turiya_assistant/clock.py` | Finds the time zone of this computer. `twin/` uses it too |
 | `turiya_assistant/collect.py` | Collect: the `Item` contract, and the fallback to the last good load |
 | `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
 | `turiya_assistant/file.py`, `text.py` | File: the four outputs, and the escaping of incoming text |
@@ -27,10 +29,28 @@ This document defines the module responsibilities, environment contract, and ope
 
 | Command | Exit codes |
 |---|---|
-| `demo [--out DIR] [--samples DIR] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written; `2` could not run |
-| `ask --vault DIR [--private NAME] "QUESTION"` | `0` answered; `1` nothing found; `2` could not run |
+| `demo [--out DIR] [--samples DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written; `2` could not run |
+| `ask [--vault DIR] [--config FILE] [--private NAME] "QUESTION"` | `0` answered; `1` nothing found; `2` could not run |
+| `settings [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` shown; `2` a setting is wrong |
 
-It reads no environment variables. The table below is for the older engine.
+The only environment variables it uses are the standard `HOME` and `TZ`. The table in section 2 is for the older engine.
+
+### `turiya-assistant` settings
+
+The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `config.json`. Two files there are an error, because they could disagree about what is private. Without a file, the defaults apply.
+
+| Setting | Default | Rule |
+|---|---|---|
+| `owner.name`, `owner.email` | not set | An address needs a name |
+| `notes.folder` | not set | A full path, or one that starts with `~/`. `ask --vault` wins |
+| `notes.private` | `["private", "0.capture"]` | Folder names, not paths. The list replaces the default. `--private` adds to it |
+| `time.zone` | `"auto"` | `auto` uses `TZ`, then `/etc/localtime`. `--timezone` wins |
+| `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Not used yet |
+| `bots.names` | `[]` | Not used yet |
+
+An unknown or wrong setting stops the command with exit code `2` before any note is opened. `demo` never writes to `notes.folder`: sample data does not belong in real notes.
+
+A `demo.json` of your own may leave out `me` and `now`. They then come from `owner` and from the clock in `time.zone`.
 
 ## 2. Environment Variable Contract
 
@@ -43,6 +63,8 @@ It reads no environment variables. The table below is for the older engine.
 | `VAULT_PATH` | `./sample-vault` | Yes | Read-only path to your Markdown knowledge vault |
 | `BOT_OUTBOX_PATH` | `./sample-vault/bot-inbox/ea` | Yes | Exclusive create-only directory for assistant note outputs |
 | `LLM_PROVIDER` | `grok` | Yes | Model CLI/provider backend (grok, claude, or local) |
+| `GTD_OWNER_NAME` | `Owner` | No | The name of the person the GTD desk works for |
+| `GTD_TWIN_TZ` | empty | No | Time zone of the GTD desk, such as `Europe/London`. Empty means the zone of this computer |
 
 ## 3. Extension Recipe
 

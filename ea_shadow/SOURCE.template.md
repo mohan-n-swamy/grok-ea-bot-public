@@ -1,4 +1,4 @@
-# Export of Mohan's EA from Grok Bot
+# Export of the owner's EA from Grok Bot
 
 Copy this template to SOURCE.md only while filling it with the actual cloud
 definition. The template is not a bot definition and will not enable the runner.
@@ -6,8 +6,8 @@ Do not include tokens, passwords, raw mail or app credential/state files.
 
 ## Provenance
 
-Cloud bot name: Mohan's EA · EA · Rigor & Mechanisms
-Exported by: Mohan
+Cloud bot name: Owner's EA
+Exported by: Owner
 Exported at (include timezone):
 
 ## Instructions (verbatim)

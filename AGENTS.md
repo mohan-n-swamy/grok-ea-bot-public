@@ -13,6 +13,7 @@ The repo also holds an older, separate engine: a fail-closed, self-hosted AI Exe
 ```bash
 bin/turiya-assistant demo --out ./turiya-assistant-demo   # build sample notes; no login, AI or network
 bin/turiya-assistant ask --vault ./turiya-assistant-demo "What do I owe Priya?"   # answer from the notes
+bin/turiya-assistant settings           # show the settings in use
 python3 bin/ea-demo.py                  # run zero-credential shadow triage simulation
 python3 ea_shadow/run.py || true        # verify fail-closed preflight exit 78 until SOURCE.md is configured
 python3 -m unittest discover -s tests   # run every test
@@ -20,7 +21,8 @@ python3 -m unittest discover -s tests   # run every test
 
 ## Module Map
 
-  - `bin/turiya-assistant`: The `demo` and `ask` commands
+  - `bin/turiya-assistant`: The `demo`, `ask` and `settings` commands
+  - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: The five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
@@ -37,4 +39,5 @@ python3 -m unittest discover -s tests   # run every test
 2. Deterministic business logic belongs in code and lookup tables, not inside LLM prompts.
 3. Update `docs/HLD.md`, `docs/LLD.md`, and `.env.example` in the same commit whenever an interface or environment variable changes.
 4. Run the repository smoke check and secret scan before opening a pull request.
-5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the sample sources. Text from a source goes through `md()` or `quote()` before it is written.
+5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the sample sources, the settings file and `/etc/localtime`. A wrong setting is an error and is never skipped. Text from a source goes through `md()` or `quote()` before it is written.
+6. No real person, employer or machine name anywhere in the repo. `tests/test_assistant_demo.py` checks for the known ones. `LICENSE` is the one exception.

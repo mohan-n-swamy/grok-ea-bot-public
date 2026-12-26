@@ -12,7 +12,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 LEAN = Path(os.environ.get("LEAN_BIN", REPO / "ops/lean-bin"))
 FAKE = "+91 90000 00000"
-NOTE = f"---\nsource: whatsapp\ndate: 2026-11-16\nitems: 1\n---\n- 10:00 IST · hello · Test Person {FAKE} · `wa/1`\n"
+NOTE = f"---\nsource: whatsapp\ndate: 2026-11-16\nitems: 1\n---\n- 10:00 UTC · hello · Test Person {FAKE} · `wa/1`\n"
 
 
 def live_skip():
@@ -75,11 +75,11 @@ class DigestWritesOnlyCaptureDir(unittest.TestCase):
             con = sqlite3.connect(data / "actions.db")
             con.execute("CREATE TABLE source_items(source TEXT, native_id TEXT, ts TEXT, sender TEXT, subject TEXT, verdict TEXT, reason TEXT)")
             con.execute("CREATE TABLE meetings(event_id TEXT PRIMARY KEY, start TEXT, title TEXT, note_path TEXT, attendees TEXT)")
-            con.execute("INSERT INTO source_items VALUES('gmail-work','abc123','2026-11-16T10:00:00+05:30','Asha',"
+            con.execute("INSERT INTO source_items VALUES('gmail-work','abc123','2026-11-16T10:00:00+00:00','Asha',"
                         "'Budget from a.b@example.com','relevant','roster')")
-            con.execute("INSERT INTO meetings VALUES('ev1','2026-11-16T11:00:00+05:30','WBR','x','[\"Asha\"]')")
+            con.execute("INSERT INTO meetings VALUES('ev1','2026-11-16T11:00:00+00:00','WBR','x','[\"Asha\"]')")
             con.commit(); con.close()
-            env = dict(os.environ, GTD_TWIN_DATA=str(data), KNOWLEDGE_VAULT=str(vault))
+            env = dict(os.environ, GTD_TWIN_DATA=str(data), KNOWLEDGE_VAULT=str(vault), GTD_TWIN_TZ="UTC")
             cmd = [sys.executable, str(REPO / "bin/gtd-capture-digest.py"), "--date", "2026-11-16"]
             for _ in range(2):
                 subprocess.run(cmd, env=env, check=True, capture_output=True)

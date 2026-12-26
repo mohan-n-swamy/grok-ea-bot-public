@@ -96,12 +96,19 @@ def _read_json(path: Path):
         raise SourceError("the file is damaged") from None
 
 
-def load_setup(samples: Path) -> Setup:
+def load_setup(samples: Path, owner: Person | None, clock: datetime) -> Setup:
+    """The time and the user. Sample data can fix both. What it leaves out comes from the clock and the settings."""
     raw = _read_json(samples / "demo.json")
     try:
-        return Setup(_time(raw["now"]), _person(raw["me"]))
+        now = _time(raw["now"]) if "now" in raw else clock
+        me = _person(raw["me"]) if "me" in raw else owner
     except (KeyError, TypeError, ValueError, AttributeError):
         raise SourceError("the data is not in the expected form") from None
+    if not isinstance(raw, dict):
+        raise SourceError("the data is not in the expected form")
+    if me is None:
+        raise SourceError('it has no "me", and the settings have no owner name')
+    return Setup(now, me)
 
 
 def _last_time(source: str, state: dict):

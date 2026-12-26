@@ -1,0 +1,26 @@
+# Settings for turiya-assistant. Every line is optional.
+#
+# Copy this file to ~/.config/turiya-assistant/config.toml, or point to it with --config FILE.
+# Python 3.9 and 3.10 cannot read TOML. There, write the same settings as JSON in config.json:
+#   {"owner": {"name": "Alex Doe"}, "notes": {"folder": "~/Notes"}}
+# To see the settings in use: turiya-assistant settings
+
+[owner]
+name = "Alex Doe"
+email = "alex@acme.example"
+
+[notes]
+folder = "~/Notes"
+# Folder names that are never opened, at any depth. This list replaces the built-in one, which is
+# ["private", "0.capture"], so keep those two if you use them.
+private = ["private", "0.capture"]
+
+[time]
+# "auto" uses the time zone of this computer. Or give a name, such as "Europe/London".
+zone = "auto"
+work_start = "09:00"
+work_end = "18:00"
+
+[bots]
+# The bots you will ask, by the names you call them.
+names = ["Assistant"]

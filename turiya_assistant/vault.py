@@ -15,10 +15,23 @@ from .text import fold  # names are compared the way macOS and Windows disks com
 
 DEFAULT_PRIVATE = ("private", "0.capture")
 STATE = ".turiya-assistant/state.json"
+MAX_LINKS = 40  # as many as Linux follows
 
 
 class VaultError(Exception):
     pass
+
+
+class PrivateError(VaultError):
+    pass
+
+
+def private_names(names: tuple[str, ...]) -> frozenset[str]:
+    """Folder names, ready to compare."""
+    folded = frozenset(fold(name.strip().strip("/")) for name in names)
+    if any(name in ("", ".", "..") or "/" in name or "\\" in name for name in folded):
+        raise VaultError("A private folder is given by its name, such as Family, and not by a path.")
+    return folded
 
 
 def _named_parts(path: Path) -> tuple[str, ...]:
@@ -30,24 +43,55 @@ def _named_parts(path: Path) -> tuple[str, ...]:
 
 
 class Vault:
-    def __init__(self, root: Path, private: tuple[str, ...] = ()):
-        self.private = {fold(p.strip().strip("/")) for p in (*DEFAULT_PRIVATE, *private)}
-        if any(p in ("", ".", "..") or "/" in p or "\\" in p for p in self.private):
-            raise VaultError("A private folder is given by its name, such as Family, and not by a path.")
+    def __init__(self, root: Path, private: tuple[str, ...] = DEFAULT_PRIVATE):
+        self.private = private_names(private)
         given = Path(root).expanduser().absolute()
-        # Check the path as given first: resolve() follows links, and a link can lead out of a private folder.
-        if self._is_private(given) or self._is_private(given.resolve()):
-            raise VaultError("That folder is inside a private folder, so I will not open it.")
-        self.root = given.resolve()
+        try:
+            self.root = self._follow(given)
+        except PrivateError:
+            raise VaultError("That folder is inside a private folder, so I will not open it.") from None
 
     def _is_private(self, path: Path) -> bool:
         return any(fold(part) in self.private for part in _named_parts(path))
 
+    def _follow(self, path: Path) -> Path:
+        """Like Path.resolve(), but one link at a time, and it refuses before it looks inside a private folder.
+
+        resolve() shows only where a chain of links ends. A link in the middle can sit in a private folder.
+        """
+        if self._is_private(path):  # before the disk is touched at all
+            raise PrivateError
+        here, todo, links = Path(path.anchor), list(reversed(path.parts[1:])), 0
+        while todo:
+            part = todo.pop()
+            if part == "..":
+                here = here.parent
+                continue
+            here /= part
+            # With the next part, because on macOS /private alone does not yet say if it is the system's own.
+            if self._is_private(here / todo[-1] if todo else here):
+                raise PrivateError
+            try:
+                target = Path(os.readlink(here))
+            except OSError:  # not a link, or not there yet
+                continue
+            links += 1
+            if links > MAX_LINKS:
+                raise VaultError(f"{path.name}: too many links, one after another")
+            if target.is_absolute():
+                here = Path(target.anchor)
+                todo.extend(reversed(target.parts[1:]))
+            else:
+                here = here.parent
+                todo.extend(reversed(target.parts))
+        return here
+
     def _path(self, rel: str) -> Path:
-        """The real path of a note. Follows links before it checks, so a link cannot lead into a private folder."""
-        path = (self.root / rel).resolve()
-        if self._is_private(Path(rel)) or self._is_private(path):
-            raise VaultError(f"{rel}: this is in a private folder")
+        """The real path of a note. No part of the way there, links included, may be in a private folder."""
+        try:
+            path = self._follow(self.root / rel)
+        except PrivateError:
+            raise VaultError(f"{rel}: this is in a private folder") from None
         if self.root not in path.parents:
             raise VaultError(f"{rel}: this is outside the notes folder")
         return path

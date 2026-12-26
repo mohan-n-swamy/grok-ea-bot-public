@@ -5,6 +5,7 @@ license: "MIT"
 keywords: [executive-assistant, gtd, ai-agents, personal-assistant, task-automation, email-triage, workflow-automation, second-brain, python, systemd]
 capabilities:
   - "`turiya-assistant demo` builds a daily note, person notes, a to-do list and a morning brief from sample data, and `turiya-assistant ask` answers from them, with no login, AI or network (`turiya_assistant/`)."
+  - "One settings file (`config.example.toml`) for the owner, notes folder, private folders, time zone, working hours and bot names. A wrong setting is refused."
   - "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates."
   - "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments."
   - "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`)."
@@ -21,6 +22,8 @@ inputs_required:
   - "VAULT_PATH: Read-only path to your Markdown knowledge vault"
   - "BOT_OUTBOX_PATH: Exclusive create-only directory for assistant note outputs"
   - "LLM_PROVIDER: Model CLI/provider backend (grok, claude, or local)"
+  - "GTD_OWNER_NAME: The name of the person the GTD desk works for"
+  - "GTD_TWIN_TZ: Time zone of the GTD desk; empty means the zone of this computer"
 quickstart:
   - "bin/turiya-assistant demo --out ./turiya-assistant-demo   # build sample notes; no login, AI or network"
   - "bin/turiya-assistant ask --vault ./turiya-assistant-demo \"What do I owe Priya?\"   # answer from the notes"
@@ -41,7 +44,8 @@ Giving an autonomous LLM direct write access to your email, calendar, and notes 
 
 <architecture_map>
 Key modules and entry points in this repository:
-  - `bin/turiya-assistant`: The `demo` and `ask` commands
+  - `bin/turiya-assistant`: The `demo`, `ask` and `settings` commands
+  - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: The five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
@@ -54,7 +58,7 @@ Key modules and entry points in this repository:
 </architecture_map>
 
 <inputs_and_configuration>
-Every organization-specific value enters through `.env` (copied from `.env.example`) or external adapter files. No source edit is needed to change organization names, endpoints, database URLs, webhook secrets, or thresholds.
+The `turiya-assistant` command reads `~/.config/turiya-assistant/config.toml` (copied from `config.example.toml`). For the older engine, every organization-specific value enters through `.env` (copied from `.env.example`) or external adapter files. No source edit is needed to change organization names, endpoints, database URLs, webhook secrets, or thresholds.
 </inputs_and_configuration>
 
 <adaptation_playbook>

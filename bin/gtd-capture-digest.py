@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """gtd-capture-digest: one short daily digest note per source per day, from gtd-twin's actions.db, into the vault.
 
-Mohan 16 Nov 2026 13:57 IST: every input lands on worker_node, is filtered, is captured in Obsidian on the way, then
+Owner decision 16 Nov 2026: every input lands on worker_node, is filtered, is captured in Obsidian on the way, then
 reaches the EA. This writes the "captured in Obsidian" step. STAGED: no unit or timer runs it until the EA says go.
 
   gtd-capture-digest.py [--date YYYY-MM-DD] [--source gmail-work|calendar-work|all] [--out /tmp/FILE.md] [--dry-run]
@@ -10,18 +10,20 @@ Writes <vault>/<CAPTURE_DIR>/YYYY-MM-DD-<source>.md (CAPTURE_DIR default raw/cap
 already skips raw/). A rerun overwrites the same day's note (temp file, then rename). Writes nowhere else: no
 gtd-desk markers, no daily or weekly notes. --out writes one note to an explicit path under /tmp (samples).
 
-Per item: time in IST, subject or title, sender or attendee NAME only (people-note stems), and the source id.
+Per item: time in your time zone (GTD_TWIN_TZ, or this computer's own), subject or title, sender or attendee NAME only (people-note stems), and the source id.
 Never: mail bodies, email addresses (masked in subjects), WhatsApp JIDs or internal ids. Phone numbers that appear
-in a subject or title are KEPT in the vault note (Mohan 16 Nov 13:58 IST: they identify who wrote); Open Brain stays
+in a subject or title are KEPT in the vault note (owner decision 16 Nov 2026: they identify who wrote); Open Brain stays
 at zero numbers because its ingest never reads CAPTURE_DIR and strips numbers from everything it does read.
 Reads actions.db read-only. Prints counts only. With GTD_CAPTURE_HEARTBEAT=1 (the unit sets it) it writes the
 ops-heartbeat gtd-capture-digest (ok with counts, or fail with the error) through ~/.local/bin/ops_helpers.
 """
 import argparse, datetime as dt, json, os, re, sqlite3, sys
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-IST = ZoneInfo("Asia/Kolkata")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from turiya_assistant.clock import zone_or_system  # noqa: E402
+
+TZ = zone_or_system(os.environ.get("GTD_TWIN_TZ", ""))
 HOME = Path.home()
 VAULT = Path(os.environ.get("KNOWLEDGE_VAULT", HOME / "vaults/KnowledgeGarden"))
 DB = Path(os.environ.get("GTD_TWIN_DATA", HOME / ".local/share/gtd-twin")) / "actions.db"
@@ -38,20 +40,20 @@ def clean(text, limit=120):
     return (t[: limit - 1] + "…") if len(t) > limit else t
 
 
-def ist(ts):
+def local(ts):
     d = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    return (d if d.tzinfo else d.replace(tzinfo=IST)).astimezone(IST)
+    return (d if d.tzinfo else d.replace(tzinfo=TZ)).astimezone(TZ)
 
 
 def gmail_items(con, day):
     counts, items = {}, []
     for r in con.execute("SELECT native_id, ts, sender, subject, verdict FROM source_items WHERE source='gmail-work'"):
-        t = ist(r[1])
+        t = local(r[1])
         if t.date() != day:
             continue
         counts[r[4]] = counts.get(r[4], 0) + 1
         if r[4] in ("relevant", "maybe"):  # passed the filter; ignored and quarantined are counted, not listed
-            items.append((t, f"{t:%H:%M} IST · {clean(r[3]) or '(no subject)'} · {clean(r[2], 60) or '(not in people notes)'}"
+            items.append((t, f"{t:%H:%M %Z} · {clean(r[3]) or '(no subject)'} · {clean(r[2], 60) or '(not in people notes)'}"
                              f" · `gmail-work/{r[0]}`"))
     return items, {"seen_" + k: v for k, v in sorted(counts.items())}
 
@@ -59,18 +61,18 @@ def gmail_items(con, day):
 def calendar_items(con, day):
     items = []
     for r in con.execute("SELECT event_id, start, title, attendees FROM meetings"):
-        t = ist(r[1])
+        t = local(r[1])
         if t.date() != day:
             continue
         names = ", ".join(clean(s, 40) for s in json.loads(r[3] or "[]")) or "(no known attendees)"
-        items.append((t, f"{t:%H:%M} IST · {clean(r[2])} · {names} · `calendar-work/{r[0]}`"))
+        items.append((t, f"{t:%H:%M %Z} · {clean(r[2])} · {names} · `calendar-work/{r[0]}`"))
     return items, {}
 
 
 def render(source, day, items, extra):
     fm = ["---", f"source: {source}", f"date: {day}", f"items: {len(items)}"]
     fm += [f"{k}: {v}" for k, v in extra.items()]
-    fm += [f"generated: {dt.datetime.now(IST):%Y-%m-%dT%H:%M%z}", "generator: gtd-capture-digest", "tags:", "  - capture-digest", "---"]
+    fm += [f"generated: {dt.datetime.now(TZ):%Y-%m-%dT%H:%M%z}", "generator: gtd-capture-digest", "tags:", "  - capture-digest", "---"]
     body = [f"# {day} · {source}", ""] + ([f"- {line}" for _, line in sorted(items)] or ["_Nothing captured._"])
     return "\n".join(fm + [""] + body) + "\n"
 
@@ -106,7 +108,7 @@ def main(argv=None):
 
 def run(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", default=dt.datetime.now(IST).date().isoformat())
+    ap.add_argument("--date", default=dt.datetime.now(TZ).date().isoformat())
     ap.add_argument("--source", default="all", choices=SOURCES + ("all",))
     ap.add_argument("--out")
     ap.add_argument("--dry-run", action="store_true")

@@ -1,0 +1,146 @@
+"""The settings file: who you are, where your notes are, what is private, your time zone, hours and bots.
+
+TOML on Python 3.11 or newer, or the same settings as JSON on any version. Without a file, the defaults apply.
+A wrong or unknown setting is an error and never skipped: a typing mistake must not open a private folder.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from datetime import tzinfo
+from pathlib import Path
+
+from .clock import named_zone, system_zone
+from .collect import Person
+from .text import safe_address
+from .vault import DEFAULT_PRIVATE, VaultError, private_names
+
+try:
+    import tomllib
+except ImportError:  # Python 3.9 and 3.10
+    tomllib = None
+
+FOLDER = "~/.config/turiya-assistant"
+NAMES = ("config.toml", "config.json")
+KNOWN = {"owner": {"name", "email"}, "notes": {"folder", "private"}, "time": {"zone", "work_start", "work_end"},
+         "bots": {"names"}}
+HOUR = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+
+
+class SettingsError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Settings:
+    zone: tzinfo
+    zone_name: str
+    zone_found: bool = False        # True: taken from this computer. False: chosen by the person.
+    source: Path | None = None      # the file, or None for the defaults
+    owner: Person | None = None
+    vault: Path | None = None
+    private: tuple[str, ...] = DEFAULT_PRIVATE
+    work_start: str = "09:00"
+    work_end: str = "18:00"
+    bots: tuple[str, ...] = ()
+
+
+def find() -> Path | None:
+    """The settings file in its usual place. Two files could disagree about what is private, so that is an error."""
+    folder = Path(FOLDER).expanduser()
+    found = [folder / name for name in NAMES if os.path.lexists(folder / name)]  # a broken link is an error, not "none"
+    if len(found) > 1:
+        raise SettingsError(f"{folder} holds both {' and '.join(NAMES)}. Keep one of them.")
+    return found[0] if found else None
+
+
+def _parse(path: Path) -> dict:
+    is_json = path.suffix.lower() == ".json"
+    if not is_json and tomllib is None:
+        raise SettingsError(f"{path}: TOML needs Python 3.11 or newer. Write the same settings as JSON in config.json.")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as err:
+        raise SettingsError(f"{path}: {err.strerror}") from None
+    except ValueError:
+        raise SettingsError(f"{path}: this is not UTF-8 text") from None
+    try:
+        raw = json.loads(text) if is_json else tomllib.loads(text)
+    except (ValueError, RecursionError) as err:
+        raise SettingsError(f"{path}: {err}") from None
+    if not isinstance(raw, dict):
+        raise SettingsError(f"{path}: the settings are not in the expected form")
+    return raw
+
+
+def choose_zone(name: str) -> tuple[str, tzinfo, bool]:
+    """Name, zone, and whether it was detected. "auto" detects it."""
+    if name == "auto":
+        return (*system_zone(), True)
+    zone = named_zone(name)
+    if zone is None:
+        raise SettingsError(f"{name!r} is not a time zone this computer knows. Use a name such as Europe/London, or auto.")
+    return name, zone, False
+
+
+def _build(raw: dict, source: Path | None) -> Settings:
+    for table, values in raw.items():
+        if table not in KNOWN:
+            raise SettingsError(f"there is no setting called {table}")
+        if not isinstance(values, dict):
+            raise SettingsError(f"{table} must be a group of settings")
+        for key in values:
+            if key not in KNOWN[table]:
+                raise SettingsError(f"there is no setting called {table}.{key}")
+
+    def text(table: str, key: str, default: str = "") -> str:
+        value = raw.get(table, {}).get(key, default)
+        if not isinstance(value, str):
+            raise SettingsError(f"{table}.{key} must be text in quotes")
+        return value.strip()
+
+    def names(table: str, key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+        value = raw.get(table, {}).get(key, default)
+        if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) and v.strip() for v in value):
+            raise SettingsError(f"{table}.{key} must be a list of names in quotes")
+        return tuple(v.strip() for v in value)
+
+    owner, email = text("owner", "name"), text("owner", "email").lower()
+    if email and not owner:
+        raise SettingsError("owner.email needs owner.name too")
+    if email and not safe_address(email):
+        raise SettingsError("owner.email is not a mail address")
+
+    folder = text("notes", "folder")
+    vault = None
+    if folder:
+        try:
+            vault = Path(folder).expanduser()
+        except RuntimeError:  # ~someone who does not exist
+            vault = Path()
+        if not vault.is_absolute():
+            raise SettingsError("notes.folder must be a full path, or start with ~/")
+    private = names("notes", "private", DEFAULT_PRIVATE)
+    private_names(private)
+
+    start, end = text("time", "work_start", "09:00"), text("time", "work_end", "18:00")
+    if not HOUR.fullmatch(start) or not HOUR.fullmatch(end) or start == end:
+        raise SettingsError("time.work_start and time.work_end must be two different times such as 09:00 and 18:00")
+    zone_name, zone, zone_found = choose_zone(text("time", "zone", "auto"))
+
+    return Settings(zone, zone_name, zone_found, source, Person(owner, email) if owner else None, vault, private,
+                    start, end, names("bots", "names", ()))
+
+
+def load(path: Path | None = None) -> Settings:
+    """The settings in this file, or in the usual place, or the defaults if there is no file there."""
+    path = path.expanduser() if path else find()
+    if path is None:
+        return _build({}, None)
+    raw = _parse(path)
+    try:
+        return _build(raw, path)
+    except (SettingsError, VaultError) as err:
+        raise SettingsError(f"{path}: {err}") from None

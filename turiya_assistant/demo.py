@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from . import act, file
 from .collect import collect, load_setup, to_state
+from .settings import Settings
 from .understand import understand
 from .vault import Vault, VaultError
 
@@ -22,8 +24,8 @@ class Result:
     missing: list[str] = field(default_factory=list)
 
 
-def run(vault: Vault, samples: Path = SAMPLES) -> Result:
-    setup = load_setup(samples)
+def run(vault: Vault, samples: Path, settings: Settings) -> Result:
+    setup = load_setup(samples, settings.owner, datetime.now(settings.zone).replace(tzinfo=None))
     now, today = setup.now, setup.now.date()
 
     loaded = collect(samples, vault.load_state(), now)                          # Collect
