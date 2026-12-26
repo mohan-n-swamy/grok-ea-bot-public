@@ -5,6 +5,7 @@ between our own markers ever change. In the archive, not even those: rows are on
 """
 from __future__ import annotations
 
+import fcntl
 import html
 import json
 import os
@@ -12,6 +13,7 @@ import re
 import stat
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from .text import fold  # names are compared the way macOS and Windows disks compare them
@@ -20,6 +22,7 @@ DEFAULT_PRIVATE = ("private", "0.capture")
 OWN = ".turiya-assistant"           # our own folder in the notes folder, for its owner only
 STATE = f"{OWN}/state.json"        # the last good records of each source
 STATUS = f"{OWN}/status.json"      # the health of each step and source
+LOCK = f"{OWN}/lock"              # held while a thought is saved
 ARCHIVE = "Archive"                # one note for each month, such as Archive/2026-03.md
 MONTH = re.compile(r"\d{4}-\d{2}\.md")
 MAX_LINKS = 40  # as many as Linux follows
@@ -299,8 +302,10 @@ class Vault:
                 return first, last
         raise VaultError(f"{rel}: the x:{name} markers are damaged, so I left this note alone")
 
-    def block(self, rel: str, name: str) -> str:
+    def block(self, rel: str, name: str, no_links: bool = False) -> str:
         """The text between these markers now, or nothing. Bytes that are not UTF-8 survive the way back."""
+        if no_links:
+            self._no_links(rel)
         data = self.read(rel)
         span = self._span(rel, data, name)
         return data[slice(*span)].decode("utf-8", "surrogateescape") if span else ""
@@ -375,24 +380,34 @@ class Vault:
 
     def archived(self) -> dict[str, str]:
         """Every monthly archive note, oldest first. Never through a link, like our own files."""
-        folder = self._no_links(ARCHIVE)
-        try:
-            names = sorted(name for name in os.listdir(folder) if MONTH.fullmatch(name))
-        except FileNotFoundError:
-            return {}
         notes = {}
-        for rel in (f"{ARCHIVE}/{name}" for name in names):
+        for rel in self.listed(ARCHIVE, MONTH):
             self._no_links(rel)
             notes[rel] = self.load(rel).decode("utf-8", "surrogateescape")
         return notes
 
+    def listed(self, folder: str, name: re.Pattern) -> list[str]:
+        """The notes in one of our folders whose file name fits, in order. Never through a link."""
+        try:
+            return sorted(f"{folder}/{found}" for found in os.listdir(self._no_links(folder)) if name.fullmatch(found))
+        except FileNotFoundError:
+            return []
+
+    def finished(self, rel: str) -> str:
+        """One of our notes, to show to a bot. Never through a link. Empty if it is not there."""
+        self._no_links(rel)
+        return self.read(rel).decode("utf-8", "replace")
+
     def add_to_archive(self, rel: str, head: str, rows: str) -> bool:
-        """Add rows at the end of the archive block. Every byte that is there already stays. `head` starts a new block."""
+        return self.add_rows(rel, "archive", head, rows)
+
+    def add_rows(self, rel: str, name: str, head: str, rows: str) -> bool:
+        """Add rows at the end of this block. Every byte that is there already stays. `head` starts a new block."""
         self._no_links(rel)
         data = self.read(rel)
-        span = self._span(rel, data, "archive")
+        span = self._span(rel, data, name)
         if not span:
-            return self.write_blocks(rel, {"archive": f"{head}\n{rows}"})
+            return self.write_blocks(rel, {name: f"{head}\n{rows}"})
         gap = b"" if data[:span[1]].endswith(b"\n") else b"\n"
         text = self._safe_links(rel, rows).encode("utf-8", "surrogateescape")
         return self._write(rel, data[:span[1]] + gap + text + b"\n" + data[span[1]:])
@@ -431,6 +446,22 @@ class Vault:
         if os.path.islink(path.parent) or os.path.islink(path) or self._path(rel) != path:
             raise VaultError(f"{rel}: there is a link in the way, so I will not use it")
         return path
+
+    @contextmanager
+    def lock(self):
+        """One at a time, for a note that is read, added to and written back. Two bots may save at the same moment."""
+        path = self._no_links(LOCK)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise VaultError(f"{LOCK}: this is not a file, so I will not use it")
+            os.fchmod(fd, 0o600)  # also one that was there already, open to others
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)  # this also gives the lock back
 
     def load_own(self, rel: str) -> dict:
         """STATE or STATUS. A damaged one counts as empty."""

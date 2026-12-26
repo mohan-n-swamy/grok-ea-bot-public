@@ -43,10 +43,19 @@ def md(value: str, limit: int = 400) -> str:
     return line.replace("%%", r"\%\%").replace("==", r"\=\=")
 
 
-def quote(value: str) -> str:
+def quote(value: str, limit: int = 400) -> str:
     """Someone else's words in double quotes. A quote mark inside becomes &quot;, so it cannot close them."""
-    inside = md(value).replace('"', "&quot;")
+    inside = md(value, limit).replace('"', "&quot;")
     return f'"{inside}"'
+
+
+def cut(line: str, limit: int) -> str:
+    """A line of a note, cleaned and made short. If the cut is inside a quote, the quote is closed again."""
+    whole = clean(line, len(line) + 1)
+    if len(whole) <= limit:
+        return whole
+    short = whole[:limit - 2].rstrip()
+    return short + ('…"' if short.count('"') % 2 else "…")
 
 
 def safe_link(value: str) -> str:

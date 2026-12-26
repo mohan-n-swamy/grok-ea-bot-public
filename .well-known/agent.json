@@ -13,6 +13,7 @@
     "`turiya-assistant demo` builds a daily note, person notes, a to-do list and a morning brief from sample data, and `turiya-assistant ask` answers from them, with no login, AI or network (`turiya_assistant/`).",
     "One settings file (`config.example.toml`) for the owner, notes folder, private folders, time zone, working hours, bot names and sources. A wrong setting is refused.",
     "`turiya-assistant run` takes your folder of notes, calendar (`.ics` file or private link), IMAP mail and chat files through five steps, read-only and each with a time limit, and `turiya-assistant status` shows the health of each step and source. A broken source does not stop the others, and Open Brain is optional.",
+    "`turiya-assistant boot` gives a bot a short briefing from the notes, `ask` looks things up and `capture` saves a thought, all offline. Short instructions for Grok, Claude, Gemini and ChatGPT are in `docs/bots/`.",
     "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates.",
     "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments.",
     "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`).",

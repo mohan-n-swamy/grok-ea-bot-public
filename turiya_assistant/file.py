@@ -16,6 +16,7 @@ from .vault import ARCHIVE
 
 TODO = "To-do.md"
 HISTORY = "Mail, meetings and chats"
+DUE, WAITING = "Due today or late", "Waiting for others"  # in the brief
 TASK_ROW = re.compile(r"^- \[(.)\] .*\^(t-[0-9a-f]{10})\s*$", re.M)
 ROW = re.compile(r"\s*[-*+] +(?:\[(.)\](?: +|$))?(.*)")
 ROW_ID = re.compile(r"\s*\^([ti]-[0-9a-f]{10})\s*$")
@@ -214,8 +215,8 @@ def morning_brief(loaded: list[Loaded], picture: Picture, open_: list[Task], pro
     waiting = ["- " + _task(t, "../", today) for t in open_ if not t.mine]
     ideas = [f"- {p.kind} {person_link(p.task.who)} about {quote(p.task.text)}" for p in proposals]
     parts = [f"# Morning brief: {day(today)}", section("Meetings today", meetings, "No meetings."),
-             section("Due today or late", due, "Nothing due."),
-             section("Waiting for others", waiting, "Nothing."),
+             section(DUE, due, "Nothing due."),
+             section(WAITING, waiting, "Nothing."),
              section("Suggested actions", ["Nothing has been sent or changed. These are only ideas.", "", *ideas]
                      if ideas else [], "None.")]
     broken = [f"- {one.source.capitalize()}: {not_loaded(one, now)}" for one in loaded if one.error]

@@ -602,7 +602,7 @@ class RowsAndTicks(FilingCase):
 class Guides(unittest.TestCase):
     def test_the_guides_name_everything_the_tests_cover(self):
         for name in ("AGENTS.md", "AI-README.md"):
-            self.assertIn("demo, route, sources and filing", (ROOT / name).read_text(encoding="utf-8"), name)
+            self.assertIn("demo, route, sources, filing and door", (ROOT / name).read_text(encoding="utf-8"), name)
 
 
 class VaultArchive(FilingCase):
