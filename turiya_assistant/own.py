@@ -141,10 +141,10 @@ def load_record(settings: Path, home: Path) -> dict | None:
         good = record["version"] == 1 and set(record) == {"version", "settings", "timer"}
         if file is not None:
             good = good and (type(file["created"]), type(file["edited"]), type(file["mode"]), type(file["written"])) == (
-                bool, bool, int, str) and 0 <= file["mode"] <= 0o777
+                bool, bool, int, list) and 0 <= file["mode"] <= 0o777
         if timer is not None:
-            good = good and isinstance(timer["python"], str) and isinstance(timer["files"], dict)
-    except (ValueError, KeyError, TypeError, RecursionError):
+            good = good and os.path.isabs(timer["python"]) and all(isinstance(one, list) for one in timer["files"].values())
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         good = False
     if not good:
         raise VaultError(f"{path} is damaged, so I do not know what setup changed. I left everything as it is. "

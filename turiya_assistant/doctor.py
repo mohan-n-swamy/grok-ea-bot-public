@@ -22,7 +22,7 @@ from .settings import Settings, SettingsError
 from .sources import web
 from .text import clean
 from .timers import Machine
-from .vault import OWN, STATE, STATUS, Vault, VaultError
+from .vault import OWN, STATE, STATUS, Vault, VaultError, load_secret
 
 OK, WARNING, PROBLEM = "ok", "warning", "problem"
 GOOGLE = "See docs/GOOGLE-SETUP.md"
@@ -141,10 +141,16 @@ def _one_source(name: str, chosen: Settings) -> str:
             raise SourceError(f"there is no folder at {chosen.sources}")
         return "the sources folder is there"
     if name == "mail":
-        sources.mail_password(chosen)
+        file_ = chosen.mail.password_file  # a file that is set must be right, also if a variable is set and wins
+        if not (load_secret(file_, chosen.private, "mail password") if file_ else sources.mail_password(chosen)):
+            raise SourceError("the mail password file is empty")
         return "the password is there and private. The sign-in was not tried"
     if chosen.calendar_online:
-        web.check(sources.calendar_address(chosen))
+        file_ = chosen.calendar_address_file
+        address = load_secret(file_, chosen.private, "calendar address") if file_ else sources.calendar_address(chosen)
+        if not address:
+            raise SourceError("the calendar address file is empty")
+        web.check(address)
         return "the private address is there and starts with https://. It was not opened"
     path = chosen.calendar_file
     start = Vault(path.parent, chosen.private, "calendar").load(path.name, 200)
@@ -165,17 +171,18 @@ def _sources(chosen: Settings, timer: bool) -> Iterator[Check]:
         if name in chosen.off:
             yield Check(name, OK, "Switched off")
             continue
+        secret = {"mail": chosen.mail and (chosen.mail.password_file, "mail.password_file"),
+                  "calendar": chosen.calendar_online and (chosen.calendar_address_file, "calendar.address_file")}.get(name)
+        if timer and secret and not secret[0]:
+            yield Check(name, PROBLEM, "The background timer cannot see an environment variable, so it has no way to sign in",
+                        f"Save the secret in a file and set {secret[1]}. {GOOGLE}")
+            continue
         try:
             yield Check(name, OK, _start(_one_source(name, chosen)))
         except FileNotFoundError:
             yield Check(name, PROBLEM, "The file is missing", GOOGLE if name in ("calendar", "mail") else SETUP)
         except (SourceError, VaultError, OSError) as err:
             yield Check(name, PROBLEM, _start(_reason(err)), GOOGLE if name in ("calendar", "mail") else SETUP)
-        secret = {"mail": chosen.mail and (chosen.mail.password_file, "mail.password_file"),
-                  "calendar": chosen.calendar_online and (chosen.calendar_address_file, "calendar.address_file")}.get(name)
-        if timer and secret and not secret[0]:
-            yield Check(name, PROBLEM, "The background timer cannot see an environment variable, so it has no way to sign in",
-                        f"Save the secret in a file and set {secret[1]}. {GOOGLE}")
 
 
 def _last_run(vault: Vault, now: datetime) -> Iterator[Check]:
@@ -214,26 +221,33 @@ def _timer(machine: Machine, chosen: Settings | None) -> tuple[list[Check], bool
 
     if machine.kind is None:
         return [check(OK, "Off. This system has no scheduler that setup knows")], False
+    source = chosen and chosen.source
+    path, record = Path(source).absolute() if source else None, None
+    try:
+        record = own.load_record(path, machine.home) if path else None
+    except (VaultError, OSError) as err:
+        return [check(PROBLEM, _reason(err), "Put the real file there")], False
+    made = record and record["timer"]
     try:
         files = timers.installed(machine)
         if not files:
-            return [check(OK, "Off. It runs only when you ask")], False
+            return [check(PROBLEM, "The files of the timer are gone", SETUP) if made else
+                    check(OK, "Off. It runs only when you ask")], False
         makers = {timers.made_for(data) for data in files.values()}
         if None in makers:
             return [check(WARNING, f"{machine.folder} has a timer of this name that setup did not make. I leave it alone")], False
-        source = chosen and chosen.source
-        path = Path(os.path.abspath(source)) if source else None
         if makers != {str(path)}:
             other = sorted(makers - {str(path)})[0]
             if not os.path.exists(other):
                 return [check(PROBLEM, f"The timer uses settings that are gone: {other}", f"turiya-assistant undo --settings {own.shell_word(other)}")], False
             return [check(WARNING, f"The timer is for other settings: {other}")], False
-        record = own.load_record(path, machine.home)
-    except (VaultError, OSError) as err:
-        return [check(WARNING, f"It cannot be looked at. {_reason(err)}")], False
-    made = record and record["timer"]
-    python = made["python"] if made else machine.python
-    wanted = timers.render(machine, path, chosen.brief or settings.BRIEF, python)
+        python = made["python"] if made else machine.python
+        wanted = timers.render(machine, path, chosen.brief or settings.BRIEF, python)
+        loose = [one for one in files if os.lstat(one).st_mode & 0o022]
+    except (VaultError, OSError) as err:  # without a timer of ours, a link there is the person's own business
+        return [check(PROBLEM if made else WARNING, f"It cannot be looked at. {_reason(err)}")], bool(made)
+    if loose:
+        return [check(PROBLEM, f"{loose[0]} can be changed by others", f"chmod 600 {own.shell_word(loose[0])}")], True
     if set(files) != set(wanted):
         return [check(PROBLEM, "A part of the timer is missing", SETUP)], True
     if files != wanted:

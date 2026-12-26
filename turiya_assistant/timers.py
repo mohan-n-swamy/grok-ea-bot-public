@@ -102,6 +102,8 @@ def _command(python: str, program: Path, settings: Path) -> list[str]:
 
 def systemd(python: str, program: Path, settings: Path, brief: str) -> dict[str, bytes]:
     first, *rest = _command(python, program, settings)
+    if set(first) & set("\"'\\"):  # systemd itself refuses these, and only here
+        raise VaultError(f"systemd cannot start a program with a quote or backslash in its path: {first}")
     mark = MARK + json.dumps(str(settings))
     line = " ".join([_systemd_word(first, program=True), *map(_systemd_word, rest)])
     service = (f"{mark}\n[Unit]\nDescription=Executive Assistant - Turiya version: read the sources and write the notes\n\n"
@@ -164,7 +166,9 @@ def _ask(machine: Machine, name: str) -> int | None:
 def active(machine: Machine) -> bool | None:
     """Is the timer on? None if the scheduler cannot be asked."""
     code = _ask(machine, "active") if machine.available else None
-    return None if code is None else code == 0
+    if code is None or machine.kind == SYSTEMD and code not in (0, 3, 4):  # systemctl could not reach the user's systemd
+        return None
+    return code == 0
 
 
 def by_hand(machine: Machine) -> str:
@@ -179,7 +183,10 @@ def start(machine: Machine) -> bool:
     if not machine.available:
         return False
     if machine.kind == LAUNCHD:
-        stop(machine)
+        try:
+            stop(machine)
+        except VaultError:  # the caller says what to do by hand
+            return False
         return _ask(machine, "start") == 0
     return all(_ask(machine, name) == 0 for name in ("reload", "enable", "start"))
 
@@ -187,29 +194,39 @@ def start(machine: Machine) -> bool:
 def stop(machine: Machine) -> None:
     """Switch the timer off. An error if it may still be on, so that no file goes while it runs."""
     if machine.kind == LAUNCHD:
-        if not active(machine):  # not loaded, or nobody is signed in at the screen
+        if active(machine) is False:  # not loaded, or nobody is signed in at the screen
             return
         code = _ask(machine, "stop")
         for _ in range(25):  # it goes away a moment later
-            if not active(machine):
-                return
+            if code is None or active(machine) is False:
+                break
             sleep(0.2)
+        if active(machine) is False:
+            return
     else:
         link = machine.folder / "timers.target.wants" / f"{NAME}.timer"
         code = _ask(machine, "stop") if machine.available else None
-        if code == 0 or not os.path.islink(link):  # without the link it was never switched on
+        answered = code is not None or not machine.available
+        # Without the link, and with nobody to ask, it was never switched on.
+        if code == 0 or answered and not os.path.islink(link) and not active(machine):
             return
     raise VaultError("The background timer could not be switched off, so I left it and the settings as they are. "
                      "Try again after signing in to this computer in the usual way."
                      + (f" ({COMMANDS[machine.kind]['stop'][0]} ended with code {code})" if code else ""))
 
 
-def take_away(machine: Machine, files: dict[Path, bytes], hashes: dict[str, str]) -> list[str]:
+def as_left(path: Path, data: bytes, record: dict | None) -> bool:
+    """Is this file as setup left it? While setup replaces a file, the record holds the hash of the old one too."""
+    return own.digest(data) in ((record or {}).get("timer") or {}).get("files", {}).get(path.name, [])
+
+
+def take_away(machine: Machine, files: dict[Path, bytes], record: dict | None) -> list[str]:
     """Switch the timer off and remove these files of ours. One that somebody has edited is renamed and kept."""
-    stop(machine)
+    if machine.files()[-1] in files:  # if only the .service is ours, the .timer is somebody else's and stays on
+        stop(machine)
     said = []
     for path, data in files.items():
-        if hashes.get(path.name) == own.digest(data):
+        if as_left(path, data, record):
             own.take_away(path, machine.home)
             said.append(f"Removed {path}")
         else:

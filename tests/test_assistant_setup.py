@@ -357,6 +357,11 @@ class Setup(Case):
             listed.write_text(damaged, encoding="utf-8")
             self.assertEqual(guide._obsidian(self.home), [])
 
+    def test_a_path_with_two_dots_is_refused(self):
+        for kw in ({"given": Path("~/sub/../x.json")}, {"vault": self.home / "sub" / ".." / "Notes"}):
+            with self.subTest(kw=kw), self.assertRaisesRegex(VaultError, r"without \.\."):
+                self.setup_(**kw)
+
     def test_a_settings_file_somewhere_else(self):
         path = self.home / "else where" / "my.json"
         self.setup_(given=path)
@@ -397,7 +402,7 @@ class Setup(Case):
                 self.undo()
                 self.assertEqual(self.path.read_bytes(), first)
                 self.assertEqual(self.timer_files(), [])
-                self.assertFalse(own.record_path(self.path).exists())
+                self.assertEqual([p.name for p in self.folder.iterdir()], ["config.json"])
 
 
 @unittest.skipUnless(tomllib, "TOML needs Python 3.11")
@@ -472,6 +477,11 @@ class Timers(Case):
         for make in (timers.systemd, timers.launchd):
             with self.assertRaisesRegex(VaultError, "full path"):
                 make("", PROGRAM, self.path, "07:00")
+
+    def test_a_python_that_systemd_cannot_name_is_refused(self):
+        for ch in "\"'\\":
+            with self.assertRaisesRegex(VaultError, "quote or backslash"):
+                timers.systemd(f"/a{ch}b/python3", PROGRAM, self.path, "07:00")
 
     def test_a_shell_string_in_a_path_stays_one_word(self):
         path = Path("/a'; rm -rf ~; \"$(x)\" `y` && z.json")
@@ -565,6 +575,76 @@ class Timers(Case):
             self.undo()
         self.assertEqual(self.snapshot(), before)
 
+    def test_a_scheduler_that_cannot_be_asked_stops_undo(self):
+        """No answer is not the same as "off"."""
+        self.background()
+        before = self.snapshot()
+        with mock.patch.object(self.scheduler.__class__, "__call__", return_value=None), mock.patch.object(timers, "sleep"):
+            with self.assertRaisesRegex(VaultError, "could not be switched off"):
+                self.undo()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_timer_that_stays_on_stops_undo_without_the_link(self):
+        self.background()
+        self.scheduler.broken = ("disable", "bootout")                        # and there is no link from `enable`
+        with mock.patch.object(timers, "sleep"), self.assertRaisesRegex(VaultError, "could not be switched off"):
+            self.undo()
+        self.assertEqual(self.timer_files(), self.machine.files())
+
+    def test_manual_changes_nothing_if_the_timer_stays_on(self):
+        self.background()
+        self.scheduler.broken = ("disable", "bootout")
+        before = self.snapshot()
+        with mock.patch.object(timers, "sleep"), self.assertRaisesRegex(VaultError, "could not be switched off"):
+            self.setup_(["", "", "", "", "", "09:09", "manual", "y"])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_reload_that_fails_is_reported_and_setup_goes_on(self):
+        self.background()
+        self.scheduler.broken = ("restart", "bootout")
+        with mock.patch.object(timers, "sleep"):
+            self.setup_(["", "", "", "", "", "09:09", "background", "y"], code=1)
+        self.assertIn(timers.by_hand(self.machine), self.out)
+        self.assertIn("Step 6 of 6", self.out)
+
+    def test_after_a_crash_while_the_timer_changes_both_ways_work(self):
+        for stop_at in range(1, 7):
+            for way in ("undo", "setup"):
+                with self.subTest(stop_at=stop_at, way=way):
+                    shutil.rmtree(self.machine.folder, ignore_errors=True)
+                    shutil.rmtree(self.folder, ignore_errors=True)
+                    self.background()
+                    real, calls = own.write, []
+
+                    def write(*args, **kw):
+                        calls.append(args)
+                        if len(calls) == stop_at:
+                            raise OSError(28, "disk full", str(args[0]))
+                        return real(*args, **kw)
+                    answers = ["", "", "", "", "", "08:15", "background", "y"]
+                    with mock.patch.object(own, "write", write):
+                        try:
+                            self.setup_(answers)
+                        except OSError:
+                            pass
+                    if way == "setup":
+                        self.setup_([*answers])
+                        self.assertEqual(settings.load().brief, "08:15")
+                    self.undo()
+                    self.assertEqual(self.timer_files(), [])
+                    self.assertEqual([p.name for p in self.machine.folder.iterdir()], [])
+                    self.assertEqual([p.name for p in self.folder.iterdir()], ["config.json"])
+
+    def test_yes_leaves_a_timer_that_is_right_alone(self):
+        self.background()
+        before = self.snapshot()
+        with mock.patch.object(self, "machine", replace(self.machine, available=False)):
+            self.setup_()
+        self.assertEqual(self.snapshot(), before)
+        self.config({**json.loads(self.path.read_text(encoding="utf-8")), "sources": {"off": ["folder"]}})
+        self.setup_()
+        self.assertEqual(self.timer_files(), self.machine.files())
+
     def test_no_source_or_no_scheduler_means_no_timer(self):
         self.config()
         self.setup_(["", "none", "", "", "", "y"])
@@ -578,6 +658,20 @@ class Timers(Case):
         for error in (FileNotFoundError(), PermissionError(), subprocess.TimeoutExpired("x", 1)):
             with mock.patch.object(subprocess, "run", side_effect=error):
                 self.assertIsNone(timers.start_program(("systemctl", "--user", "daemon-reload")))
+
+
+class HalfOurs(Case):
+    def test_a_timer_of_somebody_else_stays_on_beside_our_service(self):
+        self.background()
+        theirs = self.machine.files()[1]
+        theirs.write_text("[Timer]\nOnCalendar=daily\n", encoding="utf-8")
+        self.undo()
+        self.assertTrue(self.scheduler.on)
+        self.assertEqual(self.timer_files(), [theirs])
+
+    def test_a_systemd_that_cannot_be_reached_is_not_off(self):
+        for code, on in ((0, True), (3, False), (4, False), (1, None), (None, None)):
+            self.assertEqual(timers.active(replace(self.machine, runner=lambda argv: code)), on)
 
 
 class TimersOnMac(Mac, Timers):
@@ -833,7 +927,7 @@ class Doctor(Case):
         self.with_mail(calendar={"online": True, "address_file": "~/address"})
         address = self.home / "address"
         for text, why in ((f"https://calendar.example/{SECRET}", ""), (f"http://calendar.example/{SECRET}", "https://"),
-                          (f"file:///{SECRET}", "https://"), (f"https://u:{SECRET}@calendar.example/", "not a web address"), ("", "not set")):
+                          (f"file:///{SECRET}", "https://"), (f"https://u:{SECRET}@calendar.example/", "not a web address"), ("", "is empty")):
             address.write_text(text, encoding="utf-8")
             address.chmod(0o600)
             found = self.problems()
@@ -874,12 +968,37 @@ class Doctor(Case):
         first.write_text("[Unit]\n", encoding="utf-8")
         self.assertIn("setup did not make", self.warnings())
 
+    def test_a_variable_does_not_hide_a_bad_file(self):
+        self.with_mail(calendar={"online": True, "address_file": "~/address"})
+        os.environ.update(TURIYA_IMAP_PASSWORD=SECRET, TURIYA_CALENDAR_ADDRESS="https://calendar.example/x")
+        self.secret.chmod(0o644)
+        found = self.problems()
+        self.assertIn("mail: ", found)
+        self.assertIn("calendar: ", found)
+
+    def test_a_timer_that_others_can_change_or_that_is_a_link(self):
+        self.background()
+        first = self.machine.files()[0]
+        first.chmod(0o666)
+        self.assertIn("can be changed by others", self.problems())
+        first.unlink()
+        first.symlink_to(self.src / "a.md")
+        self.assertIn("is a link", self.problems())
+        for path in self.machine.files():
+            path.unlink()
+        self.assertIn("files of the timer are gone", self.problems())
+        record = own.record_path(self.path)
+        for text in ("{", record.read_text(encoding="utf-8").replace(json.dumps(sys.executable), '""')):
+            record.write_text(text, encoding="utf-8")
+            self.assertIn("is damaged", self.problems())
+
     def test_a_secret_in_the_environment_does_not_reach_the_timer(self):
         self.background()
         raw = json.loads(self.path.read_text(encoding="utf-8"))
         self.config({**raw, "mail": {"user": "alex@acme.example"}})
         os.environ["TURIYA_IMAP_PASSWORD"] = SECRET
         self.assertIn("cannot see an environment variable", self.problems())
+        self.assertEqual([c.state for c in self.look() if c.part == "mail"], [doctor.PROBLEM])
         self.assertNotIn(SECRET, doctor.as_json(self.look()))
 
 

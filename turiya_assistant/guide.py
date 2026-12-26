@@ -70,7 +70,7 @@ def settings_path(given: Path | None, undo: bool = False) -> Path:
     """The settings file to work on: the one given, the one in its usual place, or else where a new one goes."""
     try:
         if given:
-            return Path(os.path.abspath(given.expanduser()))
+            return given.expanduser().absolute()  # with any "..", which no_links() refuses: after a link it leads elsewhere
         folder = Path(settings.FOLDER).expanduser()
     except RuntimeError as err:  # ~someone who does not exist
         raise VaultError(f"{given or settings.FOLDER}: {err}") from None
@@ -135,7 +135,7 @@ def recommend(found: Found, vault: Path | None = None, private: tuple[str, ...] 
     set_up = {"folder": now.folders, "calendar": now.calendar_file or now.calendar_online, "mail": now.mail}
     here = settings.FOLDER
     return Choices(
-        notes=(str(vault) if str(vault).startswith("~") else os.path.abspath(vault)) if vault else
+        notes=(str(vault) if str(vault).startswith("~") else str(vault.absolute())) if vault else
         said("notes", "folder") or (found.vaults[0] if len(found.vaults) == 1 else NEW_NOTES),
         brief=now.brief or settings.BRIEF, private=list(private),
         sources=tuple(name for name in KINDS if set_up[name] and name not in now.off),
@@ -417,21 +417,20 @@ def make_plan(c: Choices, found: Found, machine: Machine) -> Plan:
     if data is not None:
         _check_backup(found, machine)
 
-    record = (found.record or {}).get("timer") or {}
     mine = timers.ours(found.timer, found.path)
     if not c.background:
         return Plan(None if notes.is_dir() else notes, data, _said(todo), chosen, None, mine)
-    why_not = _no_timer(c, found, machine)
-    if why_not:
-        raise VaultError(f"There can be no background timer. {why_not}")
-    python = record.get("python", "")  # not another one each time, while it works
+    python = ((found.record or {}).get("timer") or {}).get("python", "")  # not another one each time, while it works
     if not os.access(python, os.X_OK):
         python = machine.python
     timer = timers.render(machine, found.path, chosen.brief, python)
+    why_not = _no_timer(c, found, machine)
+    if why_not and any(found.timer.get(path) != data for path, data in timer.items()):  # one that is right already may stay
+        raise VaultError(f"There can be no background timer. {why_not}")
     if not machine.program.is_file():
         raise VaultError(f"{machine.program} is missing, so a timer would have nothing to start.")
     for path, there in mine.items():
-        if there != timer[path] and record.get("files", {}).get(path.name) != own.digest(there):
+        if there != timer[path] and not timers.as_left(path, there, found.record):
             raise VaultError(f"{path} was edited after setup, so I will not replace it. Run undo first: it keeps your copy.")
     return Plan(None if notes.is_dir() else notes, data, _said(todo), chosen, timer, {}, python)
 
@@ -453,8 +452,7 @@ def _check_backup(found: Found, machine: Machine) -> None:
 
 
 def _leaving(files: dict[Path, bytes], record: dict | None) -> list[str]:
-    hashes = ((record or {}).get("timer") or {}).get("files", {})
-    return [f"  remove  {path} (and switch the timer off)" if hashes.get(path.name) == own.digest(data) else
+    return [f"  remove  {path} (and switch the timer off)" if timers.as_left(path, data, record) else
             f"  rename  {path} (it is not as setup left it, so it is kept, switched off)" for path, data in files.items()]
 
 
@@ -483,46 +481,62 @@ def preview(term: Terminal, plan: Plan, found: Found, machine: Machine) -> bool:
 
 # Step 4, Write
 
+def _same(found: Found, machine: Machine) -> None:
+    if own.read(found.path, machine.home) != found.old:
+        raise VaultError(f"{found.path} was changed by something else just now. Nothing was written. Run setup again.")
+
+
 def write(plan: Plan, found: Found, machine: Machine) -> None:
     """The copy and the record go first, so that undo works also after a crash in the middle."""
     home, path = machine.home, found.path
-    if own.read(path, home) != found.old:
-        raise VaultError(f"{path} was changed by something else just now. Nothing was written. Run setup again.")
+    _same(found, machine)
     if plan.folder:
         own.make_folder(plan.folder, home)
     record = found.record or {"version": 1, "settings": None, "timer": None}
+    after = dict(record)  # once every file is written. Until then the record holds the hashes of the old files too
     if plan.data is not None:
         old, known = found.old, record["settings"]
         if known is None:
             if old:
                 own.write(own.backup_path(path), old[0], home)
-            known = {"created": old is None, "edited": False, "mode": old[1] if old else 0o600}
-        elif old and own.digest(old[0]) != known["written"]:
+            known = {"created": old is None, "edited": False, "mode": old[1] if old else 0o600, "written": []}
+        elif old and own.digest(old[0]) not in known["written"]:
             before = own.read(own.backup_path(path), home)
             known["edited"] = known["edited"] or not before or before[0] != old[0]
-        record["settings"] = {**known, "written": own.digest(plan.data)}
+        new = own.digest(plan.data)
+        record["settings"] = {**known, "written": [new, *([own.digest(old[0])] if old else [])]}
+        after["settings"] = {**known, "written": [new]}
+    files = {p.name: [own.digest(data)] for p, data in (plan.timer or {}).items()}
     if plan.new_timer(found):
-        record["timer"] = {"python": plan.python, "files": {p.name: own.digest(data) for p, data in plan.timer.items()}}
+        old_ones = {p.name: [own.digest(found.timer[p])] if p in found.timer else [] for p in plan.timer}
+        record["timer"] = {"python": plan.python, "files": {name: files[name] + old_ones[name] for name in files}}
+        after["timer"] = {"python": plan.python, "files": files}
     if plan.data is not None or plan.new_timer(found):
         own.save_record(path, record, home)
     if plan.data is not None:
         own.write(path, plan.data, home)
     for one, data in plan.new_timer(found).items():
         own.write(one, data, home)
+    if after != record:
+        own.save_record(path, after, home)
 
 
-def switch_timer(term: Terminal, plan: Plan, found: Found, machine: Machine) -> bool:
-    """Start, restart or take away the timer, if it is not as it should be. True if all is well."""
-    if plan.remove:
-        known = (found.record or {}).get("timer") or {}
-        for line in timers.take_away(machine, plan.remove, known.get("files", {})):
-            term.say(f"  {line}")
-        record = own.load_record(found.path, machine.home)
-        if record and record["settings"]:
-            own.save_record(found.path, {**record, "timer": None}, machine.home)
-        elif record:
-            own.take_away(own.record_path(found.path), machine.home)
-    if plan.timer and (plan.new_timer(found) or not timers.active(machine)):
+def remove_timer(term: Terminal, plan: Plan, found: Found, machine: Machine) -> None:
+    """Before anything is written: if the timer cannot be switched off, everything stays as it is."""
+    _same(found, machine)
+    for line in timers.take_away(machine, plan.remove, found.record):
+        term.say(f"  {line}")
+    if found.record and found.record["settings"]:
+        found.record = {**found.record, "timer": None}
+        own.save_record(found.path, found.record, machine.home)
+    elif found.record:
+        found.record = None
+        own.take_away(own.record_path(found.path), machine.home)
+
+
+def start_timer(term: Terminal, plan: Plan, found: Found, machine: Machine) -> bool:
+    """Start the timer if it is new, changed or off. False if that did not work."""
+    if plan.timer and (plan.new_timer(found) or timers.active(machine) is False):
         if not timers.start(machine):
             term.say(f"  The timer files are there, but the timer could not be switched on. To do it yourself:\n  {timers.by_hand(machine)}")
             return False
@@ -566,9 +580,11 @@ def setup(term: Terminal, given: Path | None, vault: Path | None, private: tuple
         return 2
 
     term.say("\nStep 4 of 6. Write")
+    if plan.remove:
+        remove_timer(term, plan, found, machine)
     if anything:
         write(plan, found, machine)
-    good = switch_timer(term, plan, found, machine)
+    good = start_timer(term, plan, found, machine)
     term.say("  Done." if good else "  Done, except for the timer.") if anything or not good else term.say("  Nothing to write.")
 
     term.say("\nStep 5 of 6. Test, without the network")
@@ -621,16 +637,17 @@ def undo(term: Terminal, given: Path | None, machine: Machine, yes: bool = False
     record = own.load_record(path, home)
     there, _ = _timer_files(machine, record)
     mine = timers.ours(there, path)
-    hashes = ((record or {}).get("timer") or {}).get("files", {})
     known = (record or {}).get("settings")
     old, backup = own.read(path, home), own.read(own.backup_path(path), home)
     gone = bool(known and not known["created"] and not backup)
     if gone:  # the timer still goes, and the settings stay as they are
         known = None
 
+    spare = bool(not record and backup and old and backup[0] == old[0])  # setup stopped after the copy and before the rest
+
     # What goes back, and if what is there now was edited and so is kept too.
     back = (backup[0], known["mode"]) if known and not known["created"] else None
-    edited = bool(known and old and (not back or old[0] != back[0]) and (known["edited"] or own.digest(old[0]) != known["written"]))
+    edited = bool(known and old and (not back or old[0] != back[0]) and (known["edited"] or own.digest(old[0]) not in known["written"]))
     lines = _leaving(mine, record)
     if gone:
         lines.append(f"  leave   {path} (the copy from before setup is gone: {own.backup_path(path)})")
@@ -642,6 +659,8 @@ def undo(term: Terminal, given: Path | None, machine: Machine, yes: bool = False
         lines.append(f"  remove  {path} (setup made it)")
     if record:
         lines.append(f"  remove  {own.record_path(path)}")
+    if spare:
+        lines.append(f"  remove  {own.backup_path(path)} (the same as your settings now)")
     for one, data in there.items():
         if one not in mine:
             maker = timers.made_for(data)
@@ -664,7 +683,7 @@ def undo(term: Terminal, given: Path | None, machine: Machine, yes: bool = False
         return 2
 
     if mine:  # first, so that nothing runs with settings that are half gone
-        for line in timers.take_away(machine, mine, hashes):
+        for line in timers.take_away(machine, mine, record):
             term.say(line)
     if edited:
         term.say(f"Kept your edited settings as {own.set_aside(path, home)}")
@@ -675,6 +694,8 @@ def undo(term: Terminal, given: Path | None, machine: Machine, yes: bool = False
     elif known and old and not edited:
         own.take_away(path, home)
         term.say(f"Removed {path}")
+    if spare:
+        own.take_away(own.backup_path(path), home)
     if record:  # last, so that undo can be run again after a crash
         own.take_away(own.record_path(path), home)
     term.say("Done. Your notes are as they were. Files with a password or address that you made yourself are still there.")
