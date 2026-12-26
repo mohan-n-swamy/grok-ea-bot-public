@@ -1,14 +1,21 @@
 """Step 1, Collect: read each source, read-only.
 
-Every source is a plug-in with one contract: a function that returns Items or raises SourceError. If one source
-fails, the others carry on, and we fall back to what that source gave us last time.
+Every source is a plug-in with one contract: a name, and a function that returns a list of records or raises
+SourceError. A record has an id, a time, people (`from` and `to`), a title, a text and a link; `parse` checks it and
+makes an Item. If one source fails in any way, the others carry on, and we fall back to what that source gave us last
+time.
 """
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
+
+from .text import clean
+from .vault import VaultError
 
 SOURCES = ("calendar", "mail", "chat")
 
@@ -37,6 +44,13 @@ class Item:
 
 
 @dataclass(frozen=True)
+class Source:
+    """One plug-in. `read` returns the records, or is None when the source is switched off."""
+    name: str
+    read: Callable[[], list] | None
+
+
+@dataclass(frozen=True)
 class Loaded:
     """What one source gave us. `since` is when it last worked, or None if it never has."""
     source: str
@@ -44,6 +58,8 @@ class Loaded:
     records: list
     since: datetime | None
     error: str = ""
+    off: bool = False
+    took: int = 0  # milliseconds
 
 
 @dataclass(frozen=True)
@@ -70,6 +86,7 @@ def _item(source: str, raw) -> Item:
     for key in ("id", "title", "text", "link"):
         if not isinstance(raw[key], str):
             raise ValueError(f"{key} must be text")
+    raw["id"].encode()  # half a character cannot be hashed into a task ID; UnicodeEncodeError is a ValueError
     return Item(raw["id"], source, _time(raw["time"]), _time(raw["end"]) if raw.get("end") else None,
                 _person(raw["from"]), tuple(_person(p) for p in raw["to"]), raw["title"], raw["text"], raw["link"])
 
@@ -85,11 +102,13 @@ def parse(source: str, records) -> tuple[Item, ...]:
     return tuple(sorted(items.values(), key=lambda i: (i.time, i.id)))
 
 
-def _read_json(path: Path):
+def _read_json(read: Callable[[], bytes]):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(read().decode("utf-8"))
     except FileNotFoundError:
         raise SourceError("the file is missing") from None
+    except VaultError as err:
+        raise SourceError(str(err)) from None
     except OSError:
         raise SourceError("the file could not be opened") from None
     except (ValueError, RecursionError):
@@ -98,7 +117,7 @@ def _read_json(path: Path):
 
 def load_setup(samples: Path, owner: Person | None, clock: datetime) -> Setup:
     """The time and the user. Sample data can fix both. What it leaves out comes from the clock and the settings."""
-    raw = _read_json(samples / "demo.json")
+    raw = _read_json((samples / "demo.json").read_bytes)
     try:
         now = _time(raw["now"]) if "now" in raw else clock
         me = _person(raw["me"]) if "me" in raw else owner
@@ -120,15 +139,39 @@ def _last_time(source: str, state: dict):
         return (), [], None
 
 
-def collect(samples: Path, state: dict, now: datetime) -> list[Loaded]:
-    out = []
-    for source in SOURCES:
+def file_sources(read: Callable[[str], bytes], off: tuple[str, ...] = ()) -> list[Source]:
+    """The sources as local files: calendar.json, mail.json and chat.json. `read` opens one by its name."""
+    def reader(name: str) -> Callable[[], list]:
+        return lambda: _read_json(lambda: read(f"{name}.json"))
+    return [Source(name, None if name in off else reader(name)) for name in SOURCES]
+
+
+def _load(source: Source, state: dict, now: datetime) -> Loaded:
+    items, records, since = _last_time(source.name, state)
+    if source.read is None:  # keep the time it last worked, but not the copies of its messages
+        return Loaded(source.name, (), [], since, off=True)
+    start = monotonic()
+    try:
+        fresh = source.read()
+        parsed = parse(source.name, fresh)
         try:
-            records = _read_json(samples / f"{source}.json")
-            out.append(Loaded(source, parse(source, records), records, now))
-        except SourceError as err:
-            out.append(Loaded(source, *_last_time(source, state), error=str(err)))
-    return out
+            json.dumps(fresh)  # it must fit in the state file
+        except (TypeError, ValueError, RecursionError):
+            raise SourceError("the data is not in the expected form") from None
+        return Loaded(source.name, parsed, fresh, now, took=_since(start))
+    except SourceError as err:
+        error = clean(str(err)) or "no reason given"
+    except (Exception, SystemExit) as err:  # a fault in one plug-in; its message may hold paths or content
+        error = f"it stopped with {type(err).__name__}"
+    return Loaded(source.name, items, records, since, error, took=_since(start))
+
+
+def _since(start: float) -> int:
+    return round((monotonic() - start) * 1000)
+
+
+def collect(sources: list[Source], state: dict, now: datetime) -> list[Loaded]:
+    return [_load(source, state, now) for source in sources]
 
 
 def to_state(loaded: list[Loaded]) -> dict:

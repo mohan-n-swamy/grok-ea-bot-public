@@ -14,7 +14,9 @@ from pathlib import Path
 from .text import fold  # names are compared the way macOS and Windows disks compare them
 
 DEFAULT_PRIVATE = ("private", "0.capture")
-STATE = ".turiya-assistant/state.json"
+OWN = ".turiya-assistant"           # our own folder in the notes folder, for its owner only
+STATE = f"{OWN}/state.json"        # the last good records of each source
+STATUS = f"{OWN}/status.json"      # the health of each step and source
 MAX_LINKS = 40  # as many as Linux follows
 
 
@@ -47,7 +49,8 @@ def _named_parts(path: Path) -> tuple[str, ...]:
 
 
 class Vault:
-    def __init__(self, root: Path, private: tuple[str, ...] = DEFAULT_PRIVATE):
+    def __init__(self, root: Path, private: tuple[str, ...] = DEFAULT_PRIVATE, kind: str = "notes"):
+        self.kind = kind  # what the folder holds, for messages
         self.private = private_names(private)
         try:
             given = Path(root).expanduser().absolute()
@@ -104,12 +107,16 @@ class Vault:
         except PrivateError:
             raise VaultError(f"{rel}: this is in a private folder") from None
         if self.root not in path.parents:
-            raise VaultError(f"{rel}: this is outside the notes folder")
+            raise VaultError(f"{rel}: this is outside the {self.kind} folder")
         return path
 
+    def load(self, rel: str) -> bytes:
+        return self._path(rel).read_bytes()
+
     def read(self, rel: str) -> bytes:
+        """Like load(), but a file that is not there is empty."""
         try:
-            return self._path(rel).read_bytes()
+            return self.load(rel)
         except FileNotFoundError:
             return b""
 
@@ -119,7 +126,7 @@ class Vault:
         if path.exists() and path.read_bytes() == data:
             return False
         path.parent.mkdir(parents=True, exist_ok=True)
-        mode = path.stat().st_mode & 0o777 if rel != STATE and path.exists() else 0o600
+        mode = path.stat().st_mode & 0o777 if not rel.startswith(f"{OWN}/") and path.exists() else 0o600
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".turiya-")
         try:
             with os.fdopen(fd, "wb") as f:
@@ -173,18 +180,28 @@ class Vault:
                     raise
         return sorted(found)
 
-    def load_state(self) -> dict:
-        try:
-            state = json.loads(self.read(STATE))
-        except ValueError:
-            return {}
-        return state if isinstance(state, dict) else {}
+    def _own(self, rel: str) -> Path:
+        """Where one of our own files is. Never through a link: it could lead to a note, or to the notes folder."""
+        path = self.root / rel
+        if os.path.islink(self.root / OWN) or os.path.islink(path) or self._path(rel) != path:
+            raise VaultError(f"{rel}: there is a link in the way, so I will not use it")
+        return path
 
-    def save_state(self, state: dict) -> bool:
-        """The state file holds copies of mail and chats, so only its owner may open it or its folder."""
-        path = self._path(STATE)
+    def load_own(self, rel: str) -> dict:
+        """STATE or STATUS. A damaged one counts as empty."""
+        self._own(rel)
+        try:
+            data = json.loads(self.read(rel))
+        except (ValueError, RecursionError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def save_own(self, rel: str, data: dict) -> bool:
+        """The state file holds copies of mail and chats, so only its owner may open our files or their folder."""
+        path = self._own(rel)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(path.parent, 0o700)
-        changed = self._write(STATE, (json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode())
+        # ASCII, because a message can hold half a character, which has no UTF-8 form.
+        changed = self._write(rel, (json.dumps(data, indent=1, sort_keys=True) + "\n").encode())
         os.chmod(path, 0o600)  # also when nothing changed and an older run left it open to others
         return changed

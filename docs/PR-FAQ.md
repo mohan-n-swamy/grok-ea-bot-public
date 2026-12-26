@@ -1,6 +1,6 @@
 # PR-FAQ: Executive Assistant - Turiya version
 
-The press release describes the first full version. **Today only the demo is built**, and it uses invented data.
+The press release describes the first full version. **Today the demo and the route are built.** The route runs on invented sample data, or on files you export yourself. It cannot connect to a real account yet.
 
 ## Press release (written ahead of the release)
 
@@ -16,7 +16,7 @@ It works in five steps: **Collect, Understand, File, Answer, Act**. In the first
 Run `bin/turiya-assistant demo`. It builds the four kinds of note from sample data, with no login, AI or network. Then ask the notes a question with `bin/turiya-assistant ask`.
 
 **Can it read my Gmail or calendar?**
-Not yet. Real sources come in a later release, and they will be read-only.
+Not by itself yet. `turiya-assistant run` reads files you export yourself. Real sources come in a later release, and they will be read-only.
 
 **What about WhatsApp?**
 It comes last and will be off until you choose it. It needs an unofficial library that WhatsApp does not support, so your account could be restricted. Setup will say this before you decide. It will only read.
@@ -45,4 +45,4 @@ The notes contain other people's words, and those can include instructions. `ask
 The tests run each command with a hook that fails on any network use or program start. Another test fails if a send call appears anywhere in the repo.
 
 **What happens when a source breaks?**
-The others finish. The daily note says when that source last worked, and its earlier items are kept.
+The others finish. The daily note says when that source last worked, and its earlier items are kept. `turiya-assistant status` shows the reason.

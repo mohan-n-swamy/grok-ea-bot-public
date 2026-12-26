@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from .collect import Item, Person
 from .text import clean, file_name, fold, safe_address
@@ -64,9 +64,27 @@ def due_date(text: str, said_on: date) -> date | None:
             return date.fromisoformat(m[1])
         except ValueError:
             return None
-    if m[2]:
-        return said_on + timedelta(days=m[2].lower() == "tomorrow")
-    return said_on + timedelta(days=(DAYS.index(m[3].lower()) - said_on.weekday()) % 7)
+    days = m[2].lower() == "tomorrow" if m[2] else (DAYS.index(m[3].lower()) - said_on.weekday()) % 7
+    try:
+        return said_on + timedelta(days=days)
+    except OverflowError:  # a sender can date a message 9999-12-31
+        return None
+
+
+def outside_hours(item: Item, start: time, end: time) -> bool:
+    """Is any part of this meeting outside the working hours? They may end on the next day.
+
+    Counted from the midnight that starts the meeting's day, because the day before 0001-01-01 and the day after
+    9999-12-31 are no dates.
+    """
+    midnight = datetime.combine(item.time.date(), time.min)
+    at = item.time - midnight
+    opens, closes = (datetime.combine(date.min, t) - datetime.min for t in (start, end))
+    if closes <= opens:
+        closes += timedelta(days=1)
+    if opens > at:  # then the hours that began the day before are the ones that count
+        closes -= timedelta(days=1)
+    return at >= closes or (item.end is not None and item.end - midnight > closes)
 
 
 class _Contacts:
