@@ -829,7 +829,8 @@ class SettingsFile(Case):
 
     def test_a_home_folder_of_someone_who_does_not_exist_is_an_error_without_a_traceback(self):
         path = "~no-such-user-here/x"
-        for args in (("settings", "--config", path), ("demo", "--config", path), ("demo", "--out", path),
+        for args in (("settings", "--config", path), ("settings", "--vault", path), ("demo", "--config", path),
+                     ("demo", "--out", path),
                      ("ask", "--vault", path, "anything"), ("ask", "--config", path, "anything")):
             with self.subTest(args=args):
                 r = self.cmd(*args, code=2)

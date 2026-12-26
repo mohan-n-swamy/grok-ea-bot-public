@@ -23,7 +23,10 @@ def _settings(args) -> Settings:
         name, zone, found = settings.choose_zone(args.timezone)
         chosen = replace(chosen, zone_name=name, zone=zone, zone_found=found)
     if getattr(args, "vault", None):
-        chosen = replace(chosen, vault=args.vault)
+        try:
+            chosen = replace(chosen, vault=args.vault.expanduser())
+        except RuntimeError as err:                                    # ~someone who has no home folder here
+            raise VaultError(f"{args.vault}: {err}") from None
     return chosen
 
 
