@@ -81,7 +81,7 @@ def _warn(result: route.Result) -> int:
         print(f"Warning: {line}", file=sys.stderr)
     for line in result.problems:
         print(f"Problem: {line}", file=sys.stderr)
-    return 1 if result.problems else 0
+    return 1 if (result.problems or not result.status.get("ok")) else 0
 
 
 def _run(args) -> int:
@@ -95,7 +95,9 @@ def _run(args) -> int:
         if chosen.owner is None:
             raise SettingsError("owner.name is not set, so I cannot tell your messages from other people's")
         vault = _notes(chosen)
-        inbox = Vault(chosen.sources, chosen.private)  # so a private folder is not opened here either
+        inbox = Vault(chosen.sources, chosen.private, "sources")  # so a private folder is not opened here either
+        if not inbox.root.is_dir():
+            raise VaultError(f"There is no sources folder at {inbox.root}")
         now = datetime.now(chosen.zone).replace(tzinfo=None)
         result = route.run(vault, file_sources(inbox.load, chosen.off), Setup(now, chosen.owner), chosen,
                            route.open_brain(chosen))

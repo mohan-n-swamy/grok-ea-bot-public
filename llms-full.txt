@@ -243,7 +243,7 @@ The older GTD engine (`twin/`) and action broker (`ea_shadow/`) are separate fro
 
 # PR-FAQ: Executive Assistant - Turiya version
 
-The press release describes the first full version. **Today only the demo is built**, and it uses invented data.
+The press release describes the first full version. **Today the demo and the route are built.** The route runs on invented sample data, or on files you export yourself. It cannot connect to a real account yet.
 
 ## Press release (written ahead of the release)
 
@@ -396,7 +396,7 @@ This document defines the module responsibilities, environment contract, and ope
 
 | Command | Exit codes |
 |---|---|
-| `demo [--out DIR] [--samples DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written; `2` could not run |
+| `demo [--out DIR] [--samples DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written, or a step failed; `2` could not run |
 | `run [--sample] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | As for `demo` |
 | `status [--vault DIR] [--config FILE] [--private NAME]` | `0` the last run finished, also when a source failed; `1` a step failed, or there was no run yet; `2` could not run |
 | `ask [--vault DIR] [--config FILE] [--private NAME] "QUESTION"` | `0` answered; `1` nothing found; `2` could not run |
@@ -417,7 +417,7 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | `time.zone` | `"auto"` | `auto` uses `TZ`, then `/etc/localtime`. `--timezone` wins |
 | `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Meetings outside them are marked in the daily note and the brief |
 | `bots.names` | `[]` | Shown at the end of `run` |
-| `sources.folder` | not set | A full path, or one that starts with `~/`. Holds `calendar.json`, `mail.json` and `chat.json` for `run` |
+| `sources.folder` | not set | A full path, or one that starts with `~/`. Holds `calendar.json`, `mail.json` and `chat.json` for `run`, which needs the folder to exist |
 | `sources.off` | `[]` | `calendar`, `mail` or `chat`. Drops the stored copies of its messages, so its to-dos leave the list |
 | `open_brain.enabled` | `false` | `true` shows "optional: unavailable", because no adapter ships yet |
 

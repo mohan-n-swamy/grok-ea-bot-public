@@ -72,14 +72,19 @@ def due_date(text: str, said_on: date) -> date | None:
 
 
 def outside_hours(item: Item, start: time, end: time) -> bool:
-    """Is any part of this meeting outside the working hours? They may end on the next day."""
-    opens = datetime.combine(item.time.date(), start)
-    if opens > item.time:
-        opens -= timedelta(days=1)
-    closes = datetime.combine(opens.date(), end)
+    """Is any part of this meeting outside the working hours? They may end on the next day.
+
+    Counted from the midnight that starts the meeting's day, because the day before 0001-01-01 and the day after
+    9999-12-31 are no dates.
+    """
+    midnight = datetime.combine(item.time.date(), time.min)
+    at = item.time - midnight
+    opens, closes = (datetime.combine(date.min, t) - datetime.min for t in (start, end))
     if closes <= opens:
         closes += timedelta(days=1)
-    return item.time >= closes or (item.end is not None and item.end > closes)
+    if opens > at:  # then the hours that began the day before are the ones that count
+        closes -= timedelta(days=1)
+    return at >= closes or (item.end is not None and item.end - midnight > closes)
 
 
 class _Contacts:

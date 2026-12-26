@@ -5,6 +5,7 @@ A source that fails never stops the route, and Open Brain is optional. The healt
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -61,6 +62,9 @@ class _Health:
         before = before if isinstance(before, dict) else {}
         kept = {key: before[key] if isinstance(before.get(key), str) else None
                 for key in ("last_ok", "last_error", "last_error_at")}
+        for key in ("last_ok", "last_error_at"):
+            if not _is_time(kept[key]):
+                kept[key] = None
         if state == OK:
             kept["last_ok"] = self.now
         if error:
@@ -74,7 +78,10 @@ class _Health:
         try:
             yield step
         except BaseException as err:  # Ctrl-C too: a step that was cut short did not work
-            step.error = str(err) if isinstance(err, VaultError) else f"it stopped with {type(err).__name__}"
+            if isinstance(err, VaultError):
+                step.error = clean(str(err)) or "no reason given"
+            else:
+                step.error = f"it stopped with {type(err).__name__}"
             raise
         finally:
             self.new["steps"][name] = self._entry("steps", name, FAILED if step.error else OK, step.error,
@@ -104,10 +111,25 @@ class _Health:
         return self.old if _untimed(self.old) == _untimed(self.new) else self.new
 
 
-def _untimed(value):
-    if isinstance(value, dict):
-        return {key: _untimed(v) for key, v in value.items() if key != "duration_ms"}
-    return value
+def _is_time(value) -> bool:
+    try:
+        datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _untimed(status: dict) -> str:
+    """The status as text with every whole-number duration alike.
+
+    Anything damaged stays different, so it is written again: a duration that is missing or is no whole number, and
+    1 where true belongs.
+    """
+    def alike(value):
+        if isinstance(value, dict):
+            return {key: 0 if key == "duration_ms" and type(v) is int else alike(v) for key, v in value.items()}
+        return value
+    return json.dumps(alike(status), sort_keys=True)
 
 
 def _not_shipped() -> int:

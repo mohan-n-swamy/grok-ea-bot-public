@@ -1,6 +1,6 @@
 # PR-FAQ: Executive Assistant - Turiya version
 
-The press release describes the first full version. **Today only the demo is built**, and it uses invented data.
+The press release describes the first full version. **Today the demo and the route are built.** The route runs on invented sample data, or on files you export yourself. It cannot connect to a real account yet.
 
 ## Press release (written ahead of the release)
 

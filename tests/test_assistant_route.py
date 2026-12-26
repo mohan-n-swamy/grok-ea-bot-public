@@ -138,6 +138,23 @@ class FiveSteps(RouteCase):
         self.assertEqual(self.status()["steps"]["collect"]["state"], "failed")
 
 
+    def test_an_error_without_words_still_fails_its_step(self):
+        for message in ("", "\x1b\u202e"):
+            with self.subTest(message=message), mock.patch.object(route.file, "ticked", side_effect=VaultError(message)):
+                with self.assertRaises(VaultError):
+                    self.route()
+                step = self.status()["steps"]["file"]
+                self.assertEqual((step["state"], step["last_error"]), ("failed", "no reason given"))
+
+    def test_a_failed_step_without_a_problem_still_exits_1(self):
+        from turiya_assistant import cli
+        result = route.Result("d", "b", status={"ok": False})
+        with mock.patch("sys.stderr"):
+            self.assertEqual(cli._warn(result), 1)
+            result.status["ok"] = True
+            self.assertEqual(cli._warn(result), 0)
+
+
 class Sources(RouteCase):
     def test_any_fault_in_one_plug_in_leaves_the_others_alone(self):
         def fault(err):
@@ -337,6 +354,53 @@ class Health(RouteCase):
                 self.demo()
                 self.assertEqual({k: v["state"] for k, v in self.status()["steps"].items()}, dict.fromkeys(route.STEPS, "ok"))
 
+    def test_damaged_durations_and_times_are_written_anew_by_the_next_run(self):
+        self.demo()
+        good = self.status()
+
+        def damaged(group, name, **change):
+            status = json.loads(json.dumps(good))
+            entry = status[group][name]
+            entry.update(change)
+            for key in [k for k, v in entry.items() if v == "drop"]:
+                del entry[key]
+            return status
+        changes = [damaged(group, name, duration_ms=value)
+                   for group, name in (("steps", "act"), ("sources", "mail"), ("optional", "open_brain"))
+                   for value in ("bad", "drop", None, True, False, 1.5, "0")]
+        changes += [damaged("optional", "open_brain", **{key: value})
+                    for key in ("last_ok", "last_error_at") for value in ("bad", "", 3)]
+        changes += [damaged("steps", "act", last_error_at="bad"), damaged("sources", "mail", items_count="4"),
+                    dict(good, ok=1), dict(good, version=True)]
+        for command in (("demo", "--out"), ("run", "--sample", "--vault")):
+            for n, change in enumerate(changes):
+                with self.subTest(command=command[0], change=n):
+                    self.status_file.write_text(json.dumps(change))
+                    self.cmd(*command, self.vault)
+                    status = self.status()
+                    self.assertIs(status["ok"], True)
+                    self.assertEqual((status["version"], type(status["version"])), (1, int))
+                    for group in ("steps", "sources", "optional"):
+                        for entry in status[group].values():
+                            self.assertIs(type(entry["duration_ms"]), int)
+                            self.assertIs(type(entry["items_count"]), int)
+                            for key in ("last_ok", "last_error_at"):
+                                if entry[key] is not None:
+                                    datetime.fromisoformat(entry[key])
+                    self.assertIn("Route finished", self.cmd("status", "--vault", self.vault).stdout)
+
+    def test_a_damaged_time_is_not_carried_into_a_step_that_did_not_run(self):
+        self.demo()
+        status = self.status()
+        status["steps"]["act"].update(last_ok="bad", last_error_at="bad")
+        self.status_file.write_text(json.dumps(status))
+        (self.vault / TODO).unlink()
+        (self.vault / TODO).symlink_to(self.tmp / "gone.md")
+        self.demo(code=2)
+        act = self.status()["steps"]["act"]
+        self.assertEqual((act["state"], act["last_ok"], act["last_error_at"]), ("not run", None, None))
+        self.assertIn("Route FAILED", self.cmd("status", "--vault", self.vault, code=1).stdout)
+
     def test_control_codes_in_the_status_file_do_not_reach_the_terminal(self):
         self.demo()
         status = self.status()
@@ -345,6 +409,45 @@ class Health(RouteCase):
         out = self.cmd("status", "--vault", self.vault).stdout
         self.assertNotIn("\x1b", out)
         self.assertNotIn("\u202e", out)
+
+
+class OwnFilesAreNeverLinks(RouteCase):
+    def test_a_link_inside_the_notes_folder_is_refused_and_its_target_is_left_alone(self):
+        own, status, state = (".turiya-assistant", ".turiya-assistant/status.json", ".turiya-assistant/state.json")
+        cases = ((status, "Work/note.md", (status,)), (state, "Work/note.md", (state,)),
+                 (status, "Work/gone.md", (status,)), (state, "Work/gone.md", (state,)),
+                 (own, ".", (status, state)), (own, "Work", (status, state)), (own, "Work/gone", (status, state)))
+        for link, target, refused in cases:
+            with self.subTest(link=link, target=target):
+                shutil.rmtree(self.vault, ignore_errors=True)
+                (self.vault / "Work").mkdir(parents=True)
+                (self.vault / "Work" / "note.md").write_text('{"mine": 1}')
+                for folder in (self.vault, self.vault / "Work"):
+                    folder.chmod(0o755)
+                (self.vault / "Work" / "note.md").chmod(0o644)
+                (self.vault / link).parent.mkdir(exist_ok=True)
+                (self.vault / link).symlink_to(self.vault / target)
+
+                def untouched():
+                    self.assertEqual([p.stat().st_mode & 0o777 for p in
+                                      (self.vault, self.vault / "Work", self.vault / "Work" / "note.md")],
+                                     [0o755, 0o755, 0o644])
+                    self.assertEqual((self.vault / "Work" / "note.md").read_text(), '{"mine": 1}')
+                    self.assertEqual([p.name for p in (self.vault / "Work").iterdir()], ["note.md"])
+                    self.assertTrue((self.vault / link).is_symlink())
+                    if link == own:
+                        self.assertFalse((self.vault / "status.json").exists())
+                        self.assertFalse((self.vault / "state.json").exists())
+
+                for rel in refused:
+                    vault = Vault(self.vault)
+                    with self.assertRaisesRegex(VaultError, "link in the way"):
+                        vault.load_own(rel)
+                    with self.assertRaisesRegex(VaultError, "link in the way"):
+                        vault.save_own(rel, {"new": 1})
+                    untouched()
+                self.assertIn("link in the way", self.demo(code=2).stderr)
+                untouched()
 
 
 class OwnFiles(RouteCase):
@@ -417,6 +520,11 @@ class OwnFiles(RouteCase):
         self.assertNeverTouched("calendar.json")
         self.assertIn("Budget", self.text(f"Daily/{self.today}.md"))
 
+    def test_a_source_file_that_leads_elsewhere_is_named_as_outside_the_sources_folder(self):
+        (self.inbox / "mail.json").rename(self.tmp / "mail.json")
+        (self.inbox / "mail.json").symlink_to(self.tmp / "mail.json")
+        self.assertIn("mail.json: this is outside the sources folder", self.go().stderr)
+
     def test_private_folders_hold_for_the_source_files_too(self):
         for name, extra in (("private", {}), ("Family", {"private": ["Family"]})):
             with self.subTest(name=name):
@@ -445,7 +553,9 @@ class OwnFiles(RouteCase):
         for tables, reason in (({"sources": {"folder": ""}}, "sources.folder is not set"),
                                ({"owner": {"name": "", "email": ""}}, "owner.name is not set"),
                                ({"notes": {"folder": ""}}, "Which notes?"),
-                               ({"notes": {"folder": str(self.tmp / "mistyped")}}, "There is no notes folder")):
+                               ({"notes": {"folder": str(self.tmp / "mistyped")}}, "There is no notes folder"),
+                               ({"sources": {"folder": str(self.tmp / "mistyped")}}, "There is no sources folder"),
+                               ({"sources": {"folder": str(self.inbox / "mail.json")}}, "There is no sources folder")):
             with self.subTest(reason=reason):
                 self.assertIn(reason, self.go(code=2, **tables).stderr)
         self.assertFalse((self.tmp / "mistyped").exists())
@@ -458,6 +568,21 @@ class OwnFiles(RouteCase):
 
 
 class WorkingHours(RouteCase):
+    def test_the_first_and_the_last_day_there_are(self):
+        def outside(start, end, hours):
+            item = Item("c", "calendar", datetime.fromisoformat(start), end and datetime.fromisoformat(end),
+                        Person("A"), (), "", "", "")
+            return outside_hours(item, *(datetime.fromisoformat(f"2026-03-02T{h}").time() for h in hours))
+        day, night = ("09:00", "18:00"), ("22:00", "06:00")
+        for date in ("0001-01-01", "9999-12-31"):
+            for start, end, hours, expected in (
+                    ("00:00", None, day, True), ("10:00", "11:00", day, False), ("23:59", None, day, True),
+                    ("00:00", None, night, False), ("05:00", "06:00", night, False), ("05:30", "06:30", night, True),
+                    ("12:00", None, night, True), ("22:00", None, night, False), ("23:00", "23:59", night, False)):
+                with self.subTest(date=date, start=start, end=end, hours=hours):
+                    self.assertEqual(outside(f"{date}T{start}", end and f"{date}T{end}", hours), expected)
+        self.assertTrue(outside("0001-01-01T10:00", "9999-12-31T23:59", day))
+
     def test_a_meeting_outside_the_hours_is_marked(self):
         self.demo("--config", self.config(time={"work_start": "11:00", "work_end": "18:00"}))
         for rel in (DAILY, BRIEF):

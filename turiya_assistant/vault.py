@@ -49,7 +49,8 @@ def _named_parts(path: Path) -> tuple[str, ...]:
 
 
 class Vault:
-    def __init__(self, root: Path, private: tuple[str, ...] = DEFAULT_PRIVATE):
+    def __init__(self, root: Path, private: tuple[str, ...] = DEFAULT_PRIVATE, kind: str = "notes"):
+        self.kind = kind  # what the folder holds, for messages
         self.private = private_names(private)
         try:
             given = Path(root).expanduser().absolute()
@@ -106,7 +107,7 @@ class Vault:
         except PrivateError:
             raise VaultError(f"{rel}: this is in a private folder") from None
         if self.root not in path.parents:
-            raise VaultError(f"{rel}: this is outside the notes folder")
+            raise VaultError(f"{rel}: this is outside the {self.kind} folder")
         return path
 
     def load(self, rel: str) -> bytes:
@@ -179,8 +180,16 @@ class Vault:
                     raise
         return sorted(found)
 
+    def _own(self, rel: str) -> Path:
+        """Where one of our own files is. Never through a link: it could lead to a note, or to the notes folder."""
+        path = self.root / rel
+        if os.path.islink(self.root / OWN) or os.path.islink(path) or self._path(rel) != path:
+            raise VaultError(f"{rel}: there is a link in the way, so I will not use it")
+        return path
+
     def load_own(self, rel: str) -> dict:
         """STATE or STATUS. A damaged one counts as empty."""
+        self._own(rel)
         try:
             data = json.loads(self.read(rel))
         except (ValueError, RecursionError):
@@ -189,7 +198,7 @@ class Vault:
 
     def save_own(self, rel: str, data: dict) -> bool:
         """The state file holds copies of mail and chats, so only its owner may open our files or their folder."""
-        path = self._path(rel)
+        path = self._own(rel)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(path.parent, 0o700)
         # ASCII, because a message can hold half a character, which has no UTF-8 form.
