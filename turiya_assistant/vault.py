@@ -1,12 +1,13 @@
 """The notes folder. The only module that opens notes.
 
-Two promises live here. A private folder is never opened, listed or written. In a note, only the bytes between
-our own markers ever change.
+Three promises live here. A private folder is never opened, listed, written or linked to. In a note, only the bytes
+between our own markers ever change. In the archive, not even those: rows are only added.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -18,7 +19,14 @@ DEFAULT_PRIVATE = ("private", "0.capture")
 OWN = ".turiya-assistant"           # our own folder in the notes folder, for its owner only
 STATE = f"{OWN}/state.json"        # the last good records of each source
 STATUS = f"{OWN}/status.json"      # the health of each step and source
+ARCHIVE = "Archive"                # one note for each month, such as Archive/2026-03.md
+MONTH = re.compile(r"\d{4}-\d{2}\.md")
 MAX_LINKS = 40  # as many as Linux follows
+MARKER = re.compile(rb"<!--\s*/?\s*x\s*:", re.I)  # any marker, also one that is not written quite right
+# [text](<target>), [text](target) and [[target|text]]. Text from outside is escaped, so it never looks like these.
+NOTE_LINK = re.compile(r"(?<!\\)\[((?:\\.|[^\[\]\\\n])*)\]\((?:<([^<>\n]*)>|([^()<>\s]*))\)"
+                       r"|(?<!\\)\[\[([^\[\]|\n]*)(?:\|([^\[\]\n]*))?\]\]")
+WEB = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 
 
 class VaultError(Exception):
@@ -167,21 +175,85 @@ class Vault:
             raise
         return True
 
+    def _span(self, rel: str, data: bytes, name: str) -> tuple[int, int] | None:
+        """Where the text between these markers starts and ends, or None if the note has no such markers.
+
+        Anything else is an error: one marker missing, two of a kind, the wrong way round, not written quite right, or
+        another marker in between. Guessing could destroy what the person wrote.
+        """
+        start, end = f"<!-- x:{name} -->".encode(), f"<!-- /x:{name} -->".encode()
+        alike = len(re.findall(rb"<!--\s*/?\s*x\s*:\s*" + name.encode() + rb"(?!\w|-(?!->))", data, re.I))
+        if not alike:
+            return None
+        if (data.count(start), data.count(end), alike) == (1, 1, 2):
+            first, last = data.index(start) + len(start), data.index(end)
+            if first <= last and not MARKER.search(data, first, last):
+                return first, last
+        raise VaultError(f"{rel}: the x:{name} markers are damaged, so I left this note alone")
+
+    def block(self, rel: str, name: str) -> str:
+        """The text between these markers now, or nothing. Bytes that are not UTF-8 survive the way back."""
+        data = self.read(rel)
+        span = self._span(rel, data, name)
+        return data[slice(*span)].decode("utf-8", "surrogateescape") if span else ""
+
+    def _safe_links(self, rel: str, body: str) -> str:
+        """A link into a private folder, or out of the notes folder, becomes plain text."""
+        def check(m):
+            wiki = m[4] is not None
+            target = m[4] if wiki else m[2] if m[2] is not None else m[3]
+            words = (m[5] if wiki else m[1]) or "a note"
+            if WEB.match(target):
+                return words if target.lower().startswith("file:") else m[0]
+            path = re.sub("%([0-9a-f]{2})", lambda code: chr(int(code[1], 16)), target.split("#")[0], flags=re.I)
+            beside = os.path.join(os.path.dirname(rel), path)
+            # As the disk reads it and as a notes app does. They differ if a folder on the way is a link.
+            ways = {beside, os.path.normpath(beside), *([path] if wiki else ())}
+            try:
+                for way in ways:
+                    if os.path.normpath(way) != ".":  # the note itself, or the notes folder
+                        self._path(way)
+            except (VaultError, ValueError):  # ValueError: a zero byte
+                return words
+            return m[0]
+        return NOTE_LINK.sub(check, body)
+
     def write_blocks(self, rel: str, blocks: dict[str, str]) -> bool:
         """Put each block between its markers. A block that is not in the note yet goes at the end."""
         data = self.read(rel)
         for name, body in blocks.items():
-            start, end = f"<!-- x:{name} -->".encode(), f"<!-- /x:{name} -->".encode()
-            block = start + b"\n" + body.strip("\n").encode() + b"\n" + end
-            found = data.count(start), data.count(end)
-            if found == (0, 0):
-                gap = b"" if not data else b"\n" if data.endswith(b"\n") else b"\n\n"
-                data += gap + block + b"\n"
-            elif found == (1, 1) and data.index(start) < data.index(end):
-                data = data[:data.index(start)] + block + data[data.index(end) + len(end):]
+            text = b"\n" + self._safe_links(rel, body).strip("\n").encode("utf-8", "surrogateescape") + b"\n"
+            span = self._span(rel, data, name)
+            if span:
+                data = data[:span[0]] + text + data[span[1]:]
             else:
-                raise VaultError(f"{rel}: the x:{name} markers are damaged, so I left this note alone")
+                gap = b"" if not data else b"\n" if data.endswith(b"\n") else b"\n\n"
+                data += gap + f"<!-- x:{name} -->".encode() + text + f"<!-- /x:{name} -->\n".encode()
         return self._write(rel, data)
+
+    def archived(self) -> dict[str, str]:
+        """Every monthly archive note, oldest first. Never through a link, like our own files."""
+        folder = self._no_links(ARCHIVE)
+        try:
+            names = sorted(name for name in os.listdir(folder) if MONTH.fullmatch(name))
+        except FileNotFoundError:
+            return {}
+        notes = {}
+        for rel in (f"{ARCHIVE}/{name}" for name in names):
+            self._no_links(rel)
+            notes[rel] = self.load(rel).decode("utf-8", "surrogateescape")
+        return notes
+
+    def add_to_archive(self, rel: str, head: str, rows: str) -> bool:
+        """Add rows at the end of the archive block. Every byte that is there already stays. `head` starts a new block."""
+        self._no_links(rel)
+        data = self.read(rel)
+        span = self._span(rel, data, "archive")
+        if not span:
+            return self.write_blocks(rel, {"archive": f"{head}\n{rows}"})
+        gap = b"" if data[:span[1]].endswith(b"\n") else b"\n"
+        text = self._safe_links(rel, rows).encode("utf-8", "surrogateescape")
+        return self._write(rel, data[:span[1]] + gap + text + b"\n" + data[span[1]:])
 
     def notes(self, endings: tuple[str, ...] = (".md",)) -> list[str]:
         """Every Markdown note, or every file with one of these endings, without entering private folders, hidden folders or linked folders."""
@@ -209,16 +281,18 @@ class Vault:
                     raise
         return sorted(found)
 
-    def _own(self, rel: str) -> Path:
+    def _no_links(self, rel: str) -> Path:
         """Where one of our own files is. Never through a link: it could lead to a note, or to the notes folder."""
         path = self.root / rel
-        if os.path.islink(self.root / OWN) or os.path.islink(path) or self._path(rel) != path:
+        if self._is_private(path):  # before the disk is touched at all
+            raise VaultError(f"{rel}: this is in a private folder")
+        if os.path.islink(path.parent) or os.path.islink(path) or self._path(rel) != path:
             raise VaultError(f"{rel}: there is a link in the way, so I will not use it")
         return path
 
     def load_own(self, rel: str) -> dict:
         """STATE or STATUS. A damaged one counts as empty."""
-        self._own(rel)
+        self._no_links(rel)
         try:
             data = json.loads(self.read(rel))
         except (ValueError, RecursionError):
@@ -227,7 +301,7 @@ class Vault:
 
     def save_own(self, rel: str, data: dict) -> bool:
         """The state file holds copies of mail and chats, so only its owner may open our files or their folder."""
-        path = self._own(rel)
+        path = self._no_links(rel)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(path.parent, 0o700)
         # ASCII, because a message can hold half a character, which has no UTF-8 form.

@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .text import clean
-from .vault import Vault, VaultError
+from .vault import ARCHIVE, Vault, VaultError
 
 WORD = re.compile(r"[^\W_]+")
 QUOTED = re.compile(r'"([^"]+)"')
@@ -29,15 +29,15 @@ class Hit:
 
 def words(text: str) -> set[str]:
     """Lower-case words without fillers. A plural or "owes" matches its short form."""
-    text = re.sub(r"\]\([^)]*\)|\^t-[0-9a-f]+|&(?:quot|amp|lt|gt);", " ", text)  # link targets, task IDs, entities
+    text = re.sub(r"\]\([^)]*\)|\^[ti]-[0-9a-f]+|&(?:quot|amp|lt|gt);", " ", text)  # link targets, IDs, entities
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w
             for w in WORD.findall(text.casefold().replace("'s", "").replace("’s", "")) if w not in FILLER}
 
 
 def readable(line: str) -> str:
-    """A note line for the terminal: no list mark or task ID, and no links, since they only work inside the note."""
+    """A note line for the terminal: no list mark or ID, and no links, since they only work inside the note."""
     line = re.sub(r"\[([^\]]*)\]\((?:<[^>]*>|[^)]*)\)", r"\1", line)
-    return re.sub(r"^\s*[-*] (?:\[.\] )?|\s*\^t-[0-9a-f]+$", "", line)
+    return re.sub(r"^\s*[-*] (?:\[.\] )?|\s*\^[ti]-[0-9a-f]+$", "", line)
 
 
 def ask(vault: Vault, question: str, limit: int = 5) -> list[Hit]:
@@ -62,11 +62,12 @@ def ask(vault: Vault, question: str, limit: int = 5) -> list[Hit]:
         score = sum(math.log(1 + len(rows) / seen_in[w]) * (1 if w in on_line else 0.6)
                     for w in wanted & (on_line | around))
         if wanted & on_line or (wanted and wanted <= around):
-            scored.append((-score, hit.note, hit.line, hit))
-    scored.sort(key=lambda s: s[:3])
+            past = hit.note.startswith(f"{ARCHIVE}/")  # an archived row never comes before a current one that fits as well
+            scored.append((-score * (0.6 if past else 1), past, hit.note, hit.line, hit))
+    scored.sort(key=lambda s: s[:4])
     best: list[Hit] = []
     shown: list[str] = []
-    for score, _, _, hit in scored:
+    for score, *_, hit in scored:
         if score > scored[0][0] / 2:  # scores are negative: less than half as good as the best line
             break
         fact = max(QUOTED.findall(hit.text), key=len, default=hit.text)

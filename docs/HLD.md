@@ -14,7 +14,7 @@ flowchart LR
     O["Open Brain, optional"] -.-> H
 ```
 
-`route.py` runs the steps in this order, for both `demo` and `run`. File writes the daily note, person notes and to-do list. Answer checks that they can be read back, because `ask` reads nothing else. Act writes the morning brief, which holds its proposals.
+`route.py` runs the steps in this order, for both `demo` and `run`. File archives what is about to leave, then writes the daily note, person notes and to-do list. Answer checks that they can be read back, because `ask` reads nothing else. Act writes the morning brief, which holds its proposals.
 
 | Decision | Reason |
 |---|---|
@@ -34,7 +34,12 @@ flowchart LR
 | Secrets come from the environment or a file with mode `0600` | A settings file gets copied and shared |
 | Open Brain is not a step | It cannot make the route fail. Its state is "not configured", "optional: unavailable" or "ok" |
 | A status that differs only in durations is not written | The same run twice changes no file |
-| Damaged markers stop that one note | Guessing where a block ends could destroy the person's text |
+| Damaged markers stop that one note | Guessing where a block ends could destroy the person's text. Markers that are almost right, such as `<!--x:todo-->`, count as damaged too |
+| The archive is written before the notes, and compares with what the notes say now | A crash in between repeats a step and loses nothing. The state file could be damaged; the note is what the person sees |
+| If the archive fails, the notes that would lose a row are not written | A list that is out of date for a day is better than a to-do that is gone |
+| A row is known by the ID at its end, in any month | The same row is never archived twice. A to-do is added again only if its tick has changed |
+| Rows are added before the closing marker, and nothing else in the archive is rewritten | What the person adds there stays |
+| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link becomes plain text |
 
 The sections below describe the older engine.
 

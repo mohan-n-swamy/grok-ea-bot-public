@@ -18,10 +18,10 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/sources/web.py` | Fetches the private calendar address: `https` only, public addresses only, no redirects |
 | `turiya_assistant/sources/imap.py` | The mailbox, read-only |
 | `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
-| `turiya_assistant/file.py`, `text.py` | File: the four outputs, and the escaping of incoming text |
+| `turiya_assistant/file.py`, `text.py` | File: the four outputs, what goes to the archive, and the escaping of incoming text |
 | `turiya_assistant/answer.py` | Answer: word matching over the notes |
 | `turiya_assistant/act.py` | Act: proposals only |
-| `turiya_assistant/vault.py` | The only module that opens notes: private folders, markers, state and status |
+| `turiya_assistant/vault.py` | The only module that opens notes: private folders, links, markers, archive, state and status |
 | `turiya_assistant/samples/` | Invented sample data. `demo.json` sets the time and the user |
 | `twin/desk.py` | Core GTD matter triage, status transitions, and action-item extraction |
 | `twin/meetings.py` | Calendar invite reader and attendee-context pre-meeting brief generator |
@@ -30,7 +30,7 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | Tests covering the assistant demo, route and sources, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
 
 ### `turiya-assistant` commands
 
@@ -58,7 +58,7 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Meetings outside them are marked in the daily note and the brief |
 | `bots.names` | `[]` | Shown at the end of `run` |
 | `sources.folder` | not set | A full path, or one that starts with `~/`. May hold `calendar.json`, `mail.json` and `chat.json` for `run`, which needs the folder to exist. A real calendar or mailbox replaces its file |
-| `sources.off` | `[]` | `calendar`, `mail`, `chat` or `folder`. Drops the stored copies of its messages, so its to-dos leave the list |
+| `sources.off` | `[]` | `calendar`, `mail`, `chat` or `folder`. Drops the stored copies of its messages, so its to-dos leave the list for the archive |
 | `sources.timeout` | `15` | Seconds for each source, 1 to 600 |
 | `sources.days` | `7` | 1 to 90. How far back mail and notes go, and the calendar both ways |
 | `folder.paths` | `[]` | Full paths. Private folders, hidden folders and links inside them are never opened |
@@ -85,6 +85,20 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 | `all_day` | Optional. `true` for an event without hours |
 | `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
 | `title`, `text`, `link` | Text. Only a plain `https` link is written |
+
+### Markers and the archive
+
+Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief` and `archive` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both.
+
+`Archive/YYYY-MM.md` gets the rows that leave `To-do.md` and the "Mail, meetings and chats" of a person, under the day they were archived. The month is the one of the run.
+
+| Part of a row | Meaning |
+|---|---|
+| `[ ]` or `[x]` | A to-do, and if it was ticked |
+| `You owe`, `Waiting for others`, or names | The list it was in, or the people whose notes it was in |
+| `^t-…`, `^i-…` | The ID of a to-do or a message. A row whose ID is in any monthly note is not added again, unless its tick has changed |
+
+`Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are.
 
 ### `.turiya-assistant/status.json`
 

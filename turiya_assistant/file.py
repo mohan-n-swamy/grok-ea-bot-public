@@ -1,9 +1,10 @@
-"""Step 3, File: turn the picture into the four outputs, as Markdown blocks.
+"""Step 3, File: turn the picture into the four outputs, as Markdown blocks, and find what goes to the archive.
 
 Text from outside passes through md() or quote() here, with no exceptions.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import date, datetime
 
@@ -11,9 +12,13 @@ from .act import Proposal
 from .collect import FOLDER, Item, Loaded
 from .text import md, quote, safe_link
 from .understand import Picture, Task
+from .vault import ARCHIVE
 
 TODO = "To-do.md"
-TICKED = re.compile(r"^- \[[xX]\] .*\^(t-[0-9a-f]{10})\s*$", re.M)
+HISTORY = "Mail, meetings and chats"
+TASK_ROW = re.compile(r"^- \[(.)\] .*\^(t-[0-9a-f]{10})\s*$", re.M)
+ROW = re.compile(r"\s*[-*+] +(?:\[(.)\](?: +|$))?(.*)")
+ROW_ID = re.compile(r"\s*\^([ti]-[0-9a-f]{10})\s*$")
 FLAG = " **Contains instructions aimed at an AI. Shown as text only. Nothing was done.**"
 
 
@@ -50,9 +55,72 @@ def _health(one: Loaded, now: datetime) -> str:
     return "switched off" if one.off else not_loaded(one, now) if one.error else f"loaded at {one.since:%H:%M}"
 
 
-def ticked(todo: bytes) -> set[str]:
-    """IDs of the tasks the person has ticked in the to-do list."""
-    return set(TICKED.findall(todo.decode("utf-8", "replace")))
+def _ticks(text: str) -> dict[str, bool]:
+    """Each task in this text and if it is ticked. The last row about a task counts."""
+    return {task: box in "xX" for box, task in TASK_ROW.findall(text)}
+
+
+def ticked(todo: bytes, archive: dict[str, str]) -> set[str]:
+    """IDs of the tasks the person has ticked. The to-do list wins over the archive, where a task may come back from."""
+    ticks = {**_ticks("\n".join(archive.values())), **_ticks(todo.decode("utf-8", "replace"))}
+    return {task for task, done in ticks.items() if done}
+
+
+def _rows(block: str) -> list[tuple[str, str]]:
+    """Every list row, with the heading above it."""
+    heading, rows = "", []
+    for line in block.split("\n"):
+        if line.startswith("#"):
+            heading = line.lstrip("#").strip()
+        elif ROW.match(line):
+            rows.append((heading, line.rstrip()))
+    return rows
+
+
+def leaving(rel: str, old: str, new: str) -> dict[str, tuple[str, str, str]]:
+    """The rows that `old` has and `new` does not, by ID: the tick box, whose row or which list, and the text.
+
+    `old` and `new` are the to-do list, or a person's note, where only the history counts: the tasks there are in the
+    to-do list too. A row without an ID is from an older version, or the person wrote it here. It gets one from its text.
+    """
+    person = rel != TODO
+    now = [row for _, row in _rows(new)]
+    ids, texts = {m[1] for m in map(ROW_ID.search, now) if m}, {ROW_ID.sub("", row) for row in now}
+    out = {}
+    for heading, row in _rows(old):
+        found = ROW_ID.search(row)
+        if (person and heading != HISTORY) or (found[1] in ids if found else row in texts):
+            continue
+        box, text = ROW.match(ROW_ID.sub("", row)).groups()
+        if text:
+            key = found[1] if found else "i-" + hashlib.sha256(row.encode("utf-8", "surrogateescape")).hexdigest()[:10]
+            place = person_link(rel[len("People/"):-len(".md")]) if person else heading
+            out[key] = (f"[{box}] " if box else "", place, text.replace("](<People/", "](<../People/"))
+    return out
+
+
+def archive_rows(leavers: list[dict[str, tuple[str, str, str]]], archive: dict[str, str]) -> list[str]:
+    """New rows for the archive. One that is there already is left out, unless its tick has changed since.
+
+    A meeting with three people leaves three notes and becomes one row with three names.
+    """
+    kept = "\n".join(archive.values())
+    there, ticks = {m[1] for m in map(ROW_ID.search, kept.split("\n")) if m}, _ticks(kept)
+    rows: dict[str, tuple[str, list[str], str]] = {}
+    for leaver in leavers:
+        for key, (box, place, text) in leaver.items():
+            if key not in there or (key in ticks and ticks[key] != (box in ("[x] ", "[X] "))):
+                rows.setdefault(key, (box, [], text))[1].append(place)
+    return [f"- {box}{' · '.join(filter(None, (', '.join(places), text)))} ^{key}" for key, (box, places, text) in rows.items()]
+
+
+def archive_note(rows: list[str], archive: dict[str, str], today: date) -> tuple[str, str, str]:
+    """The note for this month, its first lines if it is new, and the rows under the day they were archived."""
+    rel, title = f"{ARCHIVE}/{today:%Y-%m}.md", f"## Archived on {day(today)}"
+    titles = [line.rstrip() for line in archive.get(rel, "").split("\n") if line.startswith("## ")]
+    head = (f"# Archive: {today:%B %Y}\n\nWhat is no longer in your sources, and so has left the to-do list and the "
+            "person notes. An empty box was never ticked. Rows are only added here, never changed.")
+    return rel, head, "\n".join(rows if titles[-1:] == [title] else ["", title, *rows])
 
 
 def _task(t: Task, up: str, today: date, name: bool = True) -> str:
@@ -100,18 +168,22 @@ def daily_note(loaded: list[Loaded], picture: Picture, now: datetime, outside: f
     return blocks
 
 
+def _item_id(item: Item) -> str:
+    return " ^i-" + hashlib.sha256(f"{item.source}/{item.id}".encode()).hexdigest()[:10]
+
+
 def person_notes(picture: Picture, done: set[str], today: date) -> dict[str, dict[str, str]]:
     out = {}
     for note, contact in picture.contacts.items():
         head = f"# {note}\n" + (f"\n- Email: {md(contact.email)}\n" if contact.email else "")
         open_ = [t for t in picture.tasks if t.who == note and t.id not in done]
         seen = [f"- {short(i.time.date())} {i.time:%H:%M} · {_said(i, picture.others[i])}{source_link(i)}" +
-                (FLAG if i in picture.flagged else "") for i in reversed(contact.items)]
+                (FLAG if i in picture.flagged else "") + _item_id(i) for i in reversed(contact.items)]
         out[f"People/{note}.md"] = {"person": "\n\n".join([
             head.rstrip("\n"),
             section("You owe them", ["- " + _task(t, "../", today, name=False) for t in open_ if t.mine], "Nothing open."),
             section("They owe you", ["- " + _task(t, "../", today, name=False) for t in open_ if not t.mine], "Nothing open."),
-            section("Mail, meetings and chats", seen, "Nothing yet.")])}
+            section(HISTORY, seen, "Nothing yet.")])}
     return out
 
 

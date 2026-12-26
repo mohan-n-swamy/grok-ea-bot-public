@@ -2,7 +2,7 @@
 
 **Promise:** it reads your mail, calendar and chats, writes what matters into your own notes, and any AI you use can answer from them.
 
-**Today the demo and the route are built.** So are three real sources: a folder of notes, a calendar and a mailbox. They only read, and they have not been tested against a live Google account. Section 5 shows what is done and what is not.
+**Today the demo, the route and the filing are built.** So are three real sources: a folder of notes, a calendar and a mailbox. They only read, and they have not been tested against a live Google account. Section 5 shows what is done and what is not.
 
 ## 1. Problem
 
@@ -21,16 +21,18 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 |---|---|---|
 | **Collect** | Reads each source, read-only | A folder of notes, a calendar, a mailbox, and files in the form of the samples |
 | **Understand** | Links each item to a person and a next step | Plain rules, no AI: "please" is a request, "I will" is a promise |
-| **File** | Writes the notes | Daily note, person notes, to-do list, morning brief |
+| **File** | Writes the notes | Daily note, person notes, to-do list, morning brief, and a monthly archive |
 | **Answer** | Answers questions from the notes | `turiya-assistant ask`, by matching words |
 | **Act** | Proposes actions | Lines under "Suggested actions" in the brief. Nothing can carry them out |
 
 ## 4. Rules it keeps
 
-| Rule | How it is tested (`tests/test_assistant_demo.py`, `tests/test_assistant_route.py`, `tests/test_assistant_sources.py`) |
+| Rule | How it is tested (`tests/test_assistant_demo.py`, `tests/test_assistant_route.py`, `tests/test_assistant_sources.py`, `tests/test_assistant_filing.py`) |
 |---|---|
 | The notes are plain Markdown and work without Obsidian | The four outputs are built with no other program |
-| It changes only what is between its `x:NAME` markers | Text around the markers stays the same, byte for byte |
+| It changes only what is between its `x:NAME` markers | Text around the markers stays the same, byte for byte. With damaged markers, ten kinds of them, the whole note does |
+| It archives and never deletes | What leaves the to-do list or a person's history is in `Archive/` once, also after more runs. If the archive cannot be written, nothing leaves |
+| Its links stay in the notes folder and out of private folders | Every link in a finished run is followed. A link that breaks the rule is written as plain text |
 | It never opens a private folder (`private` and `0.capture` unless you drop them, your own list, and any you add with `--private`) | A trace of every file and folder the command opens, and chains of links that pass through a private folder |
 | If one source fails, the others finish | The daily note says "not loaded since HH:MM". Ten kinds of fault in one source are tried, and one that hangs is marked "timed out" |
 | Open Brain is optional | The notes are the same without it, with it, and when it breaks. The route never counts as failed because of it |
@@ -51,7 +53,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 | 2 | Settings file: folders, private folders, time zone, working hours, bot names | **Built** |
 | 3 | Route: `run` and `status` take the five steps, with each source and Open Brain optional | **Built** |
 | 4 | Real sources: folder, calendar, Gmail | **Built**, read-only. Not tested against a live Google account. Google sign-in (OAuth) is not built |
-| 5 | Filing in a real notes folder, with an archive | Not built |
+| 5 | Filing in a real notes folder, with an archive | **Built** |
 | 6 | Door for bots: `boot`, `ask` and `capture`, with instructions for each AI | Only `ask` |
 | 7 | Setup guide, background timer, `doctor`, `undo` | Not built |
 | 8 | WhatsApp: read-only, off until chosen, with its risks explained | Not built, comes last |
@@ -67,7 +69,9 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 - Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Calendar: the 2,000 events nearest to now, and 50 people invited to each. Your own notes make no to-dos.
 - A calendar address that redirects is refused.
 - Open Brain has a place in the route and the status, but no adapter ships yet.
-- A to-do disappears from the list when its message is no longer in the source. The archive in part 5 fixes this.
+- A to-do moves to the archive when its message is no longer in the source, also if nobody ticked it. The archive is a record and not a second to-do list.
+- The note of a person with no message left in your sources stays as it was, with the to-dos it had then.
+- Daily notes and briefs are not archived: each day has its own file and keeps it.
 - On Python 3.9 and 3.10 the settings file must be JSON.
 
 ## 7. Not in the first version

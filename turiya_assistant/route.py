@@ -17,7 +17,7 @@ from .collect import Loaded, Setup, Source, SourceError, collect, to_state
 from .settings import Settings
 from .text import clean
 from .understand import outside_hours, understand
-from .vault import STATE, STATUS, Vault, VaultError
+from .vault import ARCHIVE, STATE, STATUS, Vault, VaultError
 
 STEPS = ("collect", "understand", "file", "answer", "act")
 OK, FAILED, OFF, NOT_RUN = "ok", "failed", "off", "not run"
@@ -147,21 +147,47 @@ def run(vault: Vault, sources: list[Source], setup: Setup, settings: Settings,
     health = _Health(vault.load_own(STATUS), now, settings.zone)
     result = Result(f"Daily/{today}.md", f"Briefs/{today}.md")
 
-    def write(notes: dict[str, dict[str, str]], step: _Step) -> None:
-        """One note that cannot be written does not stop the others."""
-        bad = 0
+    def problem(rel: str, err: VaultError | OSError) -> None:
+        result.problems.append(str(err) if isinstance(err, VaultError) else f"{rel}: could not be written ({err.strerror})")
+
+    def write(notes: dict[str, dict[str, str]], step: _Step, bad: int = 0) -> None:
+        """One note that cannot be written does not stop the others. `bad` counts those that failed before."""
         for rel, blocks in notes.items():
             try:
                 result.changed += vault.write_blocks(rel, blocks)
                 step.items += 1
-                continue
-            except VaultError as err:
-                result.problems.append(str(err))
-            except OSError as err:
-                result.problems.append(f"{rel}: could not be written ({err.strerror})")
-            bad += 1
+            except (VaultError, OSError) as err:
+                problem(rel, err)
+                bad += 1
         if bad:
             step.error = f"notes that could not be written: {bad}"
+
+    def archive_first(notes: dict[str, dict[str, str]], archive: dict[str, str] | None) -> dict[str, dict[str, str]]:
+        """Archives every row that these notes are about to lose, and returns the notes that may now be written.
+
+        If that fails, a note that would lose a row stays as it is. `archive` is None if it could not be read.
+        """
+        leavers = {}
+        for rel in sorted(notes, key=lambda rel: rel != file.TODO):  # to-dos first, then what was said
+            blocks = notes[rel]
+            for name in {"todo", "person"} & set(blocks):
+                try:
+                    leavers[rel] = file.leaving(rel, vault.block(rel, name), blocks[name])
+                except (VaultError, OSError):  # write() meets the same error, reports it, and leaves the note alone
+                    pass
+        if archive is not None:
+            rows = file.archive_rows(list(leavers.values()), archive)
+            if not rows:
+                return notes
+            rel, head, text = file.archive_note(rows, archive, today)
+            try:
+                result.changed += vault.add_to_archive(rel, head, text)
+                return notes
+            except (VaultError, OSError) as err:
+                problem(rel, err)
+        waiting = [rel for rel, rows in leavers.items() if rows]
+        result.problems += [f"{rel}: left as it is, because its old rows could not be archived" for rel in waiting]
+        return {rel: blocks for rel, blocks in notes.items() if rel not in waiting}
 
     try:
         with health.step("collect") as step:
@@ -179,12 +205,18 @@ def run(vault: Vault, sources: list[Source], setup: Setup, settings: Settings,
             step.items = len(picture.tasks)
 
         with health.step("file") as step:
-            done = file.ticked(vault.read(file.TODO))
+            todo, archive = vault.read(file.TODO), None
+            try:
+                archive = vault.archived()
+            except (VaultError, OSError) as err:
+                problem(ARCHIVE, err)
+            done = file.ticked(todo, archive or {})
             people = file.person_notes(picture, done, today)
             result.people = list(people)
             filed = {result.daily: file.daily_note(loaded, picture, now, outside), **people,
                      file.TODO: file.todo_list(picture, done, today)}
-            write(filed, step)
+            ready = archive_first(filed, archive)
+            write(ready, step, len(result.problems))  # the first problems of a run are from this step
             vault.save_own(STATE, to_state(loaded))
 
         with health.step("answer") as step:  # `ask` reads only the notes, so they must be there to read
