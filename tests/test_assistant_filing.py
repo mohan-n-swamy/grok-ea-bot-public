@@ -483,6 +483,33 @@ class LinkGuard(FilingCase):
         self.assertKept("[a](https://example.com/private/x)", "[a](HTTP://example.com/a_(b))",
                         '[a](https://example.com "the title")', "[a](<mailto:priya@acme.example>)")
 
+    def test_tabs_line_ends_and_controls_do_not_hide_a_scheme_or_a_folder(self):
+        self.assertBecomes({f"[x]({target})": "x" for target in (
+            "fi&#x09;le:///etc/passwd", "obsi&#x09;dian://open?file=private/plan", "java&#x09;script:alert(1)",
+            "file&#x09;:///etc/passwd", "fi&#x0a;le:///etc/passwd", "fi&#13;le:///etc/passwd", "&#x01;file:///etc/passwd",
+            "fi%09le:///etc/passwd", "fi%0D%0Ale:///etc/passwd", "%01file:///etc/passwd", "%20file:///etc/passwd",
+            "javascript%3Aalert(1)", "pri&#x09;vate/plan.md", "pri%0Avate/plan.md")})
+        self.assertBecomes({"[[fi&#x09;le:///etc/passwd]]": "a note", "[[%01file:///etc/passwd]]": "a note"})
+
+    def test_a_space_after_the_colon_does_not_get_past(self):
+        self.assertBecomes({f"[x]({target})": "x" for target in (
+            "<javascript: alert(1)>", "javascript: alert(1)", "JavaScript: alert(1)", "data: text/html,hi",
+            "file: ///etc/passwd", "obsidian: //open?file=private/plan", "vbscript: run", "<things: add>",
+            "javascript:%20alert(1)", "javascript:&#32;alert(1)", "<Note: call Bob>")})
+        self.assertKept("[x](Note: call Bob)", "[[Note: call Bob]]", "[a](https://example.com/a?b=1#c)",
+                        "[a](http://example.com)", "[a](mailto:priya@acme.example?subject=hi)")
+
+    def test_a_query_does_not_hide_where_a_path_leads(self):
+        self.assertBecomes({f"[x]({target})": "x" for target in (
+            "..?a=1", "private?a=1", "Escape?a=1", "private?a=1#b", "private/plan.md?x", "..&#63;a=1")})
+        self.assertBecomes({"[[private?a=1]]": "a note"})
+        self.assertKept("[x](Work/a.md?a=1)", "[x](?a=1)", "[[What next?]]")
+
+    def test_a_backslash_in_a_wikilink_is_dropped_only_before_the_bar(self):
+        self.assertBecomes({r"[[\]]": "a note", r"[[\\]]": "a note", r"[[private\|x]]": "x",
+                            r"[[private\\|x]]": "x"})
+        self.assertKept(r"[[People/Priya\|Priya]]")
+
     def test_rows_added_to_the_archive_cannot_carry_a_marker(self):
         vault = Vault(self.vault)
         crafted = ("- <!-- /x:archive -->", "- <!-- x:archive -->", "- <!--x:todo-->", "- <!--  / X : mail -->",
@@ -507,6 +534,19 @@ class LinkGuard(FilingCase):
 
 class RowsAndTicks(FilingCase):
     BARE = ("- ^i-0123456789", "- ^t-0123456789", "- [ ] ^t-abcdefabcd", "* [x]  ^i-abcdefabcd")
+    EMPTY = ("- ", "* ", "+ ", "  - ", "- \r")
+
+    def test_an_empty_bullet_with_a_space_is_no_row(self):
+        for rel in (TODO, PRIYA):
+            old = "## Mail, meetings and chats\n" + "\n".join(self.EMPTY) + "\n- \r\n"
+            self.assertEqual(file.leaving(rel, old, ""), {})
+            self.assertEqual(file.leaving(rel, "", old), {})
+        self.go()
+        for rel, heading in ((TODO, "## You owe\n"), (PRIYA, "## Mail, meetings and chats\n")):
+            path = self.vault / rel
+            path.write_bytes(path.read_bytes().replace(heading.encode(), (heading + "\n".join(self.EMPTY) + "\n").encode()))
+        self.assertEqual(self.go().problems, [])
+        self.assertFalse((self.vault / "Archive").exists())
 
     def test_a_row_that_is_only_an_id_is_passed_over(self):
         for rel in (TODO, PRIYA):

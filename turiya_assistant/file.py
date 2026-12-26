@@ -70,10 +70,11 @@ def _rows(block: str) -> list[tuple[str, str]]:
     """Every list row, with the heading above it."""
     heading, rows = "", []
     for line in block.split("\n"):
+        line = line.rstrip()  # first: "- " must not pass as a row and then lose the space that makes it one
         if line.startswith("#"):
             heading = line.lstrip("#").strip()
         elif ROW.match(line):
-            rows.append((heading, line.rstrip()))
+            rows.append((heading, line))
     return rows
 
 
