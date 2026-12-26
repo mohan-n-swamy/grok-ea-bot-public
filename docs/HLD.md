@@ -1,6 +1,26 @@
-# High-Level Design (HLD) — Autonomous Executive Assistant & GTD Operating Loop
+# High-Level Design (HLD) — Executive Assistant - Turiya version
 
 A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
+
+## 0. The assistant (`turiya_assistant/`)
+
+```mermaid
+flowchart LR
+    S["Sample mail, calendar, chat"] -->|read-only| C[Collect] --> U[Understand] --> A["Act: propose only"] --> F[File]
+    U --> F --> N["Notes folder (Markdown)"] --> Q["Answer: ask"]
+```
+
+Act runs before File because its proposals are written into the morning brief.
+
+| Decision | Reason |
+|---|---|
+| No function can carry out a proposal | A hostile message has nothing to trigger. The assistant does not use `ActionBroker`, which has a live mode |
+| One module (`vault.py`) opens notes | Private folders and markers are checked in one place, after links are followed |
+| Escape incoming text when it is written | A message cannot close a marker, start a task, load a remote image or run a query in a notes app |
+| Keep each source's last good records in `.turiya-assistant/state.json` | When a source fails, its tasks stay and the note can say when it last worked. This file holds message text, so treat it like the notes |
+| Damaged markers stop that one note | Guessing where a block ends could destroy the person's text |
+
+The sections below describe the older engine.
 
 ## 1. System Topology
 

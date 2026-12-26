@@ -1,0 +1,35 @@
+[
+  {
+    "id": "c-001",
+    "time": "2026-03-02T10:00",
+    "end": "2026-03-02T10:30",
+    "from": {"name": "Bob Martin", "email": "bob@acme.example"},
+    "to": [
+      {"name": "Alex Doe", "email": "alex@acme.example"},
+      {"name": "Alice Chen", "email": "alice@acme.example"}
+    ],
+    "title": "Budget review",
+    "text": "Go through the budget sheet line by line.",
+    "link": "https://calendar.example.com/c-001"
+  },
+  {
+    "id": "c-002",
+    "time": "2026-03-02T15:00",
+    "end": "2026-03-02T15:30",
+    "from": {"name": "Alex Doe", "email": "alex@acme.example"},
+    "to": [{"name": "Priya Shah", "email": "priya@globex.example"}],
+    "title": "Supplier call",
+    "text": "Chairs: price and delivery.",
+    "link": "https://calendar.example.com/c-002"
+  },
+  {
+    "id": "c-003",
+    "time": "2026-03-03T11:00",
+    "end": "2026-03-03T11:30",
+    "from": {"name": "Alex Doe", "email": "alex@acme.example"},
+    "to": [{"name": "Alice Chen", "email": "alice@acme.example"}],
+    "title": "Hiring catch-up",
+    "text": "",
+    "link": "https://calendar.example.com/c-003"
+  }
+]

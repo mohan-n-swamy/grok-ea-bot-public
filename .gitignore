@@ -9,3 +9,4 @@ __pycache__/
 .venv/
 dist/
 .DS_Store
+turiya-assistant-demo/

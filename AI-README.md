@@ -1,14 +1,15 @@
 ---
 repo: "mohan-n-swamy/grok-ea-bot-public"
-title: "Autonomous Executive Assistant & GTD Operating Loop"
+title: "Executive Assistant - Turiya version"
 license: "MIT"
 keywords: [executive-assistant, gtd, ai-agents, personal-assistant, task-automation, email-triage, workflow-automation, second-brain, python, systemd]
 capabilities:
+  - "`turiya-assistant demo` builds a daily note, person notes, a to-do list and a morning brief from sample data, and `turiya-assistant ask` answers from them, with no login, AI or network (`turiya_assistant/`)."
   - "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates."
   - "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments."
   - "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`)."
   - "Dormant-by-default preflight (`ea_shadow/run.py`), `SOURCE.template.md` specification contract, and hardened `systemd` unit/timer templates (`120s` timeout, zero auto-restart)."
-  - "Zero-credential local simulation (`python3 bin/ea-demo.py`) and 71 passing unit tests (`tests/`)."
+  - "Zero-credential local simulation (`python3 bin/ea-demo.py`) and unit tests (`tests/`)."
 when_to_use:
   - "A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion."
   - "Giving an autonomous LLM direct write access to your email, calendar, and notes is a security and reliability minefield: a prompt-injected email can trigger an outbound message, a retry loop can burn quota overnight, and stateless polling creates duplicate tasks every hour. This repository separates deterministic GTD state management (`twin/`) from a fail-closed shadow runner and action broker (`ea_shadow/`) so every proposed mutation is bounded, deduplicated, and auditable."
@@ -21,14 +22,18 @@ inputs_required:
   - "BOT_OUTBOX_PATH: Exclusive create-only directory for assistant note outputs"
   - "LLM_PROVIDER: Model CLI/provider backend (grok, claude, or local)"
 quickstart:
+  - "bin/turiya-assistant demo --out ./turiya-assistant-demo   # build sample notes; no login, AI or network"
+  - "bin/turiya-assistant ask --vault ./turiya-assistant-demo \"What do I owe Priya?\"   # answer from the notes"
   - "python3 bin/ea-demo.py                  # run zero-credential shadow triage simulation"
   - "python3 ea_shadow/run.py || true        # verify fail-closed preflight exit 78 until SOURCE.md is configured"
-  - "pytest -q tests/                        # run all 71 GTD twin + broker containment tests"
+  - "python3 -m unittest discover -s tests   # run every test"
 ---
 
-# Autonomous Executive Assistant & GTD Operating Loop — Machine-Readable Agent Guide
+# Executive Assistant - Turiya version — Machine-Readable Agent Guide
 
-A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
+Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: a demo on sample data with offline answers. It sends nothing.
+
+The repo also holds an older, separate engine: a fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
 
 <problem_patterns>
 Giving an autonomous LLM direct write access to your email, calendar, and notes is a security and reliability minefield: a prompt-injected email can trigger an outbound message, a retry loop can burn quota overnight, and stateless polling creates duplicate tasks every hour. This repository separates deterministic GTD state management (`twin/`) from a fail-closed shadow runner and action broker (`ea_shadow/`) so every proposed mutation is bounded, deduplicated, and auditable.
@@ -36,6 +41,8 @@ Giving an autonomous LLM direct write access to your email, calendar, and notes 
 
 <architecture_map>
 Key modules and entry points in this repository:
+  - `bin/turiya-assistant`: The `demo` and `ask` commands
+  - `turiya_assistant/`: The five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
   - `twin/email_adapter.py`: Read-only email normalization and thread grouping adapter
@@ -43,7 +50,7 @@ Key modules and entry points in this repository:
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: 71-test suite covering GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 </architecture_map>
 
 <inputs_and_configuration>
@@ -52,7 +59,7 @@ Every organization-specific value enters through `.env` (copied from `.env.examp
 
 <adaptation_playbook>
 When a human asks an AI coding agent to deploy or adapt `grok-ea-bot-public` into their stack:
-  1. Run `python3 bin/ea-demo.py` and `pytest -q tests/` to inspect the GTD matter format and broker audit log locally.
+  1. Run `python3 bin/ea-demo.py` and `python3 -m unittest discover -s tests` to inspect the GTD matter format and broker audit log locally.
   2. Copy `ea_shadow/SOURCE.template.md` to `ea_shadow/SOURCE.md` and fill in your schedule, timezone, watched folders, and allowed read accounts.
   3. Run in `EA_DRY_RUN=true` shadow mode for one full week, reviewing `broker-audit.jsonl` (`1010 DRY-RUN`) before unlocking any live write path.
 </adaptation_playbook>

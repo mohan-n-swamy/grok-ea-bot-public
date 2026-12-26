@@ -1,4 +1,4 @@
-# Low-Level Design (LLD) & Operations Runbook — Autonomous Executive Assistant & GTD Operating Loop
+# Low-Level Design (LLD) & Operations Runbook — Executive Assistant - Turiya version
 
 This document defines the module responsibilities, environment contract, and operational procedures for `grok-ea-bot-public`.
 
@@ -6,6 +6,14 @@ This document defines the module responsibilities, environment contract, and ope
 
 | Path | Responsibility |
 |---|---|
+| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo` and `ask` commands |
+| `turiya_assistant/collect.py` | Collect: the `Item` contract, and the fallback to the last good load |
+| `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
+| `turiya_assistant/file.py`, `text.py` | File: the four outputs, and the escaping of incoming text |
+| `turiya_assistant/answer.py` | Answer: word matching over the notes |
+| `turiya_assistant/act.py` | Act: proposals only |
+| `turiya_assistant/vault.py` | The only module that opens notes: private folders, markers, state |
+| `turiya_assistant/samples/` | Invented sample data. `demo.json` sets the time and the user |
 | `twin/desk.py` | Core GTD matter triage, status transitions, and action-item extraction |
 | `twin/meetings.py` | Calendar invite reader and attendee-context pre-meeting brief generator |
 | `twin/email_adapter.py` | Read-only email normalization and thread grouping adapter |
@@ -13,7 +21,16 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | 71-test suite covering GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+
+### `turiya-assistant` commands
+
+| Command | Exit codes |
+|---|---|
+| `demo [--out DIR] [--samples DIR] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written; `2` could not run |
+| `ask --vault DIR [--private NAME] "QUESTION"` | `0` answered; `1` nothing found; `2` could not run |
+
+It reads no environment variables. The table below is for the older engine.
 
 ## 2. Environment Variable Contract
 
@@ -29,7 +46,7 @@ This document defines the module responsibilities, environment contract, and ope
 
 ## 3. Extension Recipe
 
-1. Run `python3 bin/ea-demo.py` and `pytest -q tests/` to inspect the GTD matter format and broker audit log locally.
+1. Run `python3 bin/ea-demo.py` and `python3 -m unittest discover -s tests` to inspect the GTD matter format and broker audit log locally.
 2. Copy `ea_shadow/SOURCE.template.md` to `ea_shadow/SOURCE.md` and fill in your schedule, timezone, watched folders, and allowed read accounts.
 3. Run in `EA_DRY_RUN=true` shadow mode for one full week, reviewing `broker-audit.jsonl` (`1010 DRY-RUN`) before unlocking any live write path.
 
@@ -56,5 +73,5 @@ tail -n 20 ~/.local/state/ea-bot/broker-audit.jsonl
 ### 4. Run full regression suite
 
 ```bash
-pytest -q tests/
+python3 -m unittest discover -s tests
 ```
