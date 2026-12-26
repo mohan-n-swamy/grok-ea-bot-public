@@ -153,7 +153,7 @@ Google sign-in (OAuth), and the later dates of repeating meetings. The [product 
 
 ```bash
 python3 -m unittest discover -s tests
-(cd readers/whatsapp && node --test)   # only for the WhatsApp reader; Node 20 or newer, nothing to install
+(cd readers/whatsapp && node --test)   # only for the WhatsApp reader; Node 22.18 or newer, nothing to install
 ```
 
 ## Also in this repo: the GTD engine and action broker

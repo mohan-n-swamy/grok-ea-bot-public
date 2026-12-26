@@ -25,7 +25,7 @@ python3 bin/ea-demo.py                  # run zero-credential shadow triage simu
 python3 ea_shadow/run.py || true        # verify fail-closed preflight exit 78 until SOURCE.md is configured
 python3 -m unittest discover -s tests   # run every test
 python3 tests/whatsapp_guard.py         # the WhatsApp reader can only read, and its library is pinned
-(cd readers/whatsapp && node --test)    # the tests of that reader; Node 20 or newer, nothing to install
+(cd readers/whatsapp && node --test)    # the tests of that reader; Node 22.18 or newer, nothing to install
 ```
 
 ## Module Map

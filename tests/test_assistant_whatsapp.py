@@ -195,6 +195,34 @@ class Damage(ChatCase):
         self.assertTrue(0 < len(found) < 6)
         self.assertEqual({r["text"] for r in found}, {str(n) for n in range(100 - len(found), 100)})  # and no half line is counted
 
+    def test_a_large_file_without_a_readable_line_at_its_end_is_a_failure(self):
+        self.put(line(f"Please find {ZEBRA}."))
+        self.route(self.sources())
+        todo = self.text(TODO)
+        with mock.patch.object(whatsapp, "MAX_BYTES", 1000):
+            for name, end in (("no line end", "x" * 3000), ("one line that is too long", "x" * 3000 + "\n")):
+                with self.subTest(name=name):
+                    self.put(line(), end)
+                    with self.assertRaisesRegex(SourceError, "no line of the WhatsApp chat file could be read"):
+                        self.read()
+                    self.route(self.sources(), now="2026-03-02T09:00")
+                    self.assertEqual(self.text(TODO), todo)
+                    self.assertEqual(self.status()["sources"]["whatsapp"]["state"], "failed")
+
+    def test_hidden_characters_get_nobody_past_the_name_checks(self):
+        number = r"^WhatsApp contact [0-9a-f]{6}$"
+        for given, wanted in (("Al\u200bex Doe", r"^Alex Doe \(WhatsApp\)$"), ("Alex\u200b Doe", r"^Alex Doe \(WhatsApp\)$"),
+                              ("Alex\x00Doe", r"^Alex Doe \(WhatsApp\)$"), ("\x1b[31mAlex Doe\x1b[0m", r"^Alex Doe \(WhatsApp\)$"),
+                              ("\x1b[31m+44123", number), ("\x9b31m+44123", number), ("+44\u200b123", number), ("Alex\u200bDoe", r"^AlexDoe$")):
+            with self.subTest(given=given):
+                self.put(line(chat_name=given, sender_name=given))
+                self.assertRegex(self.read()[0]["from"]["name"], wanted)
+
+    def test_the_health_file_can_be_private_also_when_it_is_not_there(self):
+        self.put(line())
+        with self.assertRaisesRegex(VaultError, "private folder"):
+            whatsapp.health(self.file, ("private", "health.json"))
+
     def test_an_empty_file_is_no_error(self):
         for empty in ("", "\n\n"):
             self.put(empty)
@@ -500,10 +528,32 @@ class ReadOnly(unittest.TestCase):
         for planted in (f"sock['{SEND}'](jid)", f"const {{ {SEND}: go }} = sock;", "sock.relay" + "Message(jid)", "sock?.relay" + "Message", "sock.ws.sendNode(x)",
                         "sock.sendPresenceUpdate('available')", "sock.readMessages([k])", "sock.chatModify({})", "sock.groupMetadata(j)", "sock[name](x)",
                         "const s = sock;", "import x from './out" + "box.js'", "await import('./other.js')", "import(name)", "require('net')", "import http from 'node:http'",
-                        "fetch('https://x')", "process.env.WA_SEND" + "_ENABLED", "import { spawn } from 'node:child_process'"):
+                        "fetch('https://x')", "process.env.WA_SEND" + "_ENABLED", "import { spawn } from 'node:child_process'",
+                        "await import('node:fs' && './evil.js')", "await import('node:fs'.replace('node:fs', './evil.js'))",
+                        "await import('node:fs', opts)", "await import(`./evil.js`)",
+                        "x.groupCreate('a', [j])", "x.groupParticipantsUpdate(j, [k], 'add')", "x.updateProfileStatus('hi')",
+                        "x.updateProfilePicture(j, p)", "x.updateBlockStatus(j, 'block')", "x.rejectCall(id, j)",
+                        "x.sendPeerDataOperation" + "Message(m)", "sock.ws.send(frame)", "sock?.ws?.send(frame)", "sock.ws['send'](frame)",
+                        "ws.close()", "go(sock.ws)", "go(sock)", "go(x, sock)", "return sock;", "const o = { sock };",
+                        "const s = baileys.default({})", "other = makeWASocket({})", "const make = baileys.default;",
+                        "baileys['default']({})", "import makeWASocket from '@whiskeysockets/baileys'"):
             with self.subTest(planted=planted):
                 self.assertTrue(guard.code_faults(planted))
         self.assertEqual(guard.code_faults("sock.sendMessageAck(node); sock.ev.on('x', f); sock?.end(undefined); import fs from 'node:fs';"), [])
+        self.assertEqual(guard.code_faults("let sock = null; sock = baileys.default({}); sock = makeWASocket({}); installStatusAck(sock, log); "
+                                           "hasStatusListener(sock.ws); sock.ws.on('CB:status', f); ws.eventNames(); await import('qrcode-terminal')"), [])
+        for name in ("sync.js", "status-ack.js"):
+            with self.subTest(file=name):
+                self.assertEqual(guard.code_faults((ROOT / guard.READER / "src" / name).read_text(encoding="utf-8")), [])
+
+    def test_no_package_needs_a_newer_node_than_the_reader_says(self):
+        package, lock = (json.loads((ROOT / guard.READER / name).read_text(encoding="utf-8")) for name in ("package.json", "package-lock.json"))
+        for ours, wrong in ((">=20.0.0", True), (">=22", True), (">=22.18.0", False), (">=24", False), ("^22.18.0", True)):
+            with self.subTest(ours=ours):
+                self.assertEqual(bool(guard.package_faults({**package, "engines": {"node": ours}}, lock)), wrong)
+        other = json.loads(json.dumps(lock))
+        other["packages"][f"node_modules/{guard.LIBRARY}"]["engines"] = {"node": "^18 || >=99"}   # not judged
+        self.assertEqual(guard.package_faults(package, other), [])
 
     def test_a_file_that_queues_messages_is_found_anywhere(self):
         with tempfile.TemporaryDirectory() as tmp:

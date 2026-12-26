@@ -144,7 +144,11 @@ export function createStore(folder, { now = () => Math.floor(Date.now() / 1000) 
     replacePrivate(file('key'), key = randomBytes(32).toString('hex'));
   }
   let names = new Map(); // code -> [name, true if it is from your address book]
-  try { names = new Map(Object.entries(JSON.parse(readPrivate(file('names.json'))))); } catch (err) {
+  const pair = ([, v]) => Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'boolean';
+  try {
+    const saved = JSON.parse(readPrivate(file('names.json')));
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) names = new Map(Object.entries(saved).filter(pair));
+  } catch (err) {
     if (err.code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err;
   }
   appendPrivate(file('messages.jsonl'), ''); // it is there from the start, so that setup can find it
@@ -200,15 +204,19 @@ const silent = { level: 'silent', trace: nothing, debug: nothing, info: nothing,
 const reason = (err) => (typeof err?.code === 'string' ? err.code : err?.name ?? 'an unknown error'); // never its message
 
 /** `baileys` is the library, or a stand-in for a test. `finish(exitCode)` ends the program. */
-export function createReader({ baileys, auth, store, heartbeat, showCode, log, finish, wait = setTimeout, clock = Date.now }) {
+export function createReader({ baileys, auth, store, heartbeat, showCode, log, finish, wait = setTimeout, cancel = clearTimeout, clock = Date.now }) {
   let sock = null;
   let stopped = false;
   let pause = FIRST_WAIT_MS;
   let openedAt = null;
+  let generation = 0; // only the newest connection that has not closed yet is listened to about its state
+  let retry = null;   // the one pending attempt to connect again
 
   function stop(exitCode, why) {
     if (stopped) return;
     stopped = true;
+    if (retry !== null) cancel(retry);
+    retry = null;
     heartbeat.close();
     if (why) log(why);
     try { sock?.end(undefined); } catch { /* it is closed already */ }
@@ -240,8 +248,9 @@ export function createReader({ baileys, auth, store, heartbeat, showCode, log, f
     if (STOP.has(status)) return stop(NEEDS_YOU, STOP.get(status));
     if (openedAt !== null && clock() - openedAt > 60_000) pause = FIRST_WAIT_MS;
     openedAt = null;
+    if (retry !== null) return;
     log(`The connection closed (${Number.isInteger(status) ? status : 'no code'}). Trying again in ${pause / 1000} seconds.`);
-    wait(start, pause);
+    retry = wait(() => { retry = null; return start(); }, pause);
     pause = Math.min(pause * 2, LONGEST_WAIT_MS); // hammering would not help, and could look like abuse
   }
 
@@ -270,16 +279,20 @@ export function createReader({ baileys, auth, store, heartbeat, showCode, log, f
       shouldIgnoreJid: (jid) => jid === 'status@broadcast' || !!jid?.endsWith('@newsletter'),
     });
     installStatusAck(sock, log);
+    const mine = ++generation;
     sock.ev.on('creds.update', () => saveCreds().catch((err) => stop(1, `The sign-in could not be saved (${reason(err)}).`)));
     sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
-      if (stopped) return;
+      if (stopped || mine !== generation) return;
       if (qr && !showCode(qr)) return stop(NEEDS_YOU, 'Not linked yet. Start the reader once in a terminal, to see the code to scan.');
       if (connection === 'open') {
         openedAt = clock();
         heartbeat.open();
         log('Connected. Reading only.');
       }
-      if (connection === 'close') closed(lastDisconnect?.error);
+      if (connection === 'close') {
+        generation++;
+        closed(lastDisconnect?.error);
+      }
     });
     sock.ev.on('contacts.upsert', keep(people));
     sock.ev.on('contacts.update', keep(people));

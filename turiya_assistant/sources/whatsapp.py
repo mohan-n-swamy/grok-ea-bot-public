@@ -8,13 +8,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 from ..collect import Person, SourceError
-from ..text import fold
+from ..text import clean, fold
 from ..vault import Vault, open_own
 
 WHAT = "WhatsApp chat"
@@ -22,6 +23,7 @@ MAX_BYTES = 20_000_000  # of the end of the file. What is before that is not rea
 MAX_LINE = 100_000      # the reader writes less than this
 MAX_MESSAGES = 500      # the newest ones
 MAX_TEXT, MAX_NAME = 4_000, 100
+ANSI = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")  # colours of a terminal: their letters are not a name
 HEALTH = "health.json"  # written by the reader each minute while it is connected, next to the chats
 # What stands in the notes for a message without words.
 KINDS = {"text": "", "image": "(image)", "video": "(video)", "document": "(document)", "audio": "(audio)", "sticker": "(sticker)"}
@@ -68,7 +70,9 @@ def _lines(path: Path, private: tuple[str, ...]) -> Iterator[bytes]:
         size = f.seek(0, 2)
         f.seek(max(0, size - MAX_BYTES))
         if size > MAX_BYTES:
-            f.readline(MAX_BYTES)  # most likely only the end of a line
+            first = f.readline(MAX_BYTES)  # most likely only the end of a line
+            if not first.endswith(b"\n") or f.tell() >= size:  # nothing whole is left, and that is not an empty chat
+                raise SourceError("no line of the WhatsApp chat file could be read")
         while f.tell() < size:
             line = f.readline(MAX_BYTES)
             if line.strip():
@@ -100,7 +104,9 @@ def check(path: Path, private: tuple[str, ...], zone: tzinfo) -> tuple[int, int]
 
 def health(path: Path, private: tuple[str, ...]) -> tuple[int, bool] | None:
     """When the reader last said that it is connected, and if messages come in. None if it never said so."""
-    if not os.path.lexists(Vault(path.parent, private, WHAT).root / HEALTH):  # Vault refuses a private folder first
+    vault = Vault(path.parent, private, WHAT)
+    vault._path(HEALTH)  # refuses a private folder first
+    if not os.path.lexists(vault.root / HEALTH):
         return None
     with open_own(path.with_name(HEALTH), private, "WhatsApp health") as f:
         try:
@@ -114,10 +120,11 @@ def health(path: Path, private: tuple[str, ...]) -> tuple[int, bool] | None:
 
 def _name(given: str, key: str, owner: Person) -> str:
     """What to call somebody. A number is not a name, and nobody else may pass for the owner."""
-    name = given.strip()[:MAX_NAME].strip()
+    name = ANSI.sub("", given)
+    name = clean(name, len(name))[:MAX_NAME].strip()  # hidden characters go first, so that they get nothing past what follows
     if not any(map(str.isalpha, name)):
         return f"WhatsApp contact {hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:6]}"
-    return f"{name} (WhatsApp)" if fold(name) == fold(owner.name) else name
+    return f"{name} (WhatsApp)" if fold(name) == fold(clean(owner.name)) else name
 
 
 def records(path: Path, private: tuple[str, ...], zone: tzinfo, owner: Person, now: datetime, days: int) -> list[dict]:

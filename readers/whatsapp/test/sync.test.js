@@ -46,11 +46,11 @@ function library() {
 
 async function reader(t, { qr = () => true, dir = folder(t) } = {}) {
   const lib = library();
-  const r = { lib, dir, log: [], waits: [], exits: [], beats: [], clock: 0 };
+  const r = { lib, dir, log: [], waits: [], cancelled: [], exits: [], beats: [], clock: 0 };
   r.store = createStore(dir, { now: () => NOW });
   r.reader = createReader({
     baileys: lib.api, auth: path.join(dir, 'auth'), store: r.store, showCode: qr, log: (text) => r.log.push(text),
-    finish: (code) => r.exits.push(code), wait: (fn, ms) => r.waits.push([fn, ms]), clock: () => r.clock,
+    finish: (code) => r.exits.push(code), wait: (fn, ms) => r.waits.push([fn, ms]), cancel: (handle) => r.cancelled.push(handle), clock: () => r.clock,
     heartbeat: { open: () => r.beats.push('open'), close: () => r.beats.push('close'), message: (ts) => r.beats.push(ts) },
   });
   await r.reader.start();
@@ -204,6 +204,54 @@ test('it connects again, slower each time, until it holds', async (t) => {
   r.close(428);
   assert.equal(r.waits.at(-1)[1], 2000);
   assert.deepEqual([r.exits, r.beats.at(-1)], [[], 'close']);
+});
+
+test('a second close schedules no second attempt, also while the first one is connecting', async (t) => {
+  const r = await reader(t);
+  r.close(428);
+  r.close(428);
+  assert.equal(r.waits.length, 1);
+  const connecting = r.waits[0][0]();
+  r.close(428); // the old socket again, before there is a new one
+  await connecting;
+  assert.deepEqual([r.waits.length, r.lib.socks.length], [1, 2]);
+});
+
+test('a close from an old connection is ignored', async (t) => {
+  const r = await reader(t);
+  r.close(428);
+  await r.waits[0][0]();
+  r.emit('connection.update', { connection: 'open' });
+  const beats = r.beats.length;
+  for (const statusCode of [428, 401]) r.lib.socks[0].ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode } } } });
+  assert.deepEqual([r.waits.length, r.exits, r.beats.length], [1, [], beats]);
+});
+
+test('stop cancels the pending attempt', async (t) => {
+  const r = await reader(t);
+  r.close(428);
+  r.reader.stop(0, 'Stopped.');
+  assert.deepEqual(r.cancelled, [1]); // the stand-in gives the number of the attempt as its handle
+  await r.waits[0][0]();
+  assert.equal(r.lib.socks.length, 1);
+});
+
+test('a damaged names file is started over, and odd entries are left out', (t) => {
+  for (const text of ['null', '[]', '5', '"x"', 'true', '[["a", ["B", true]]]', '{']) {
+    const dir = folder(t);
+    createStore(dir);
+    fs.writeFileSync(path.join(dir, 'names.json'), text);
+    const store = createStore(dir, { now: () => NOW });
+    assert.equal(store.add([message('x', { pushName: 'Priya' })])[0].sender_name, 'Priya', text);
+  }
+  const dir = folder(t);
+  const code = createStore(dir).code(PRIYA);
+  for (const entry of [[123, true], 'Priya', null, ['Priya'], ['Priya', 'yes'], {}]) {
+    fs.writeFileSync(path.join(dir, 'names.json'), JSON.stringify({ [code]: entry, other: ['Bob', true] }));
+    const store = createStore(dir, { now: () => NOW });
+    assert.equal(store.nameOf(PRIYA), null, JSON.stringify(entry));
+    assert.equal(store.add([message('x')])[0].sender_name, null);
+  }
 });
 
 test('it stops for good when trying again would not help', async (t) => {

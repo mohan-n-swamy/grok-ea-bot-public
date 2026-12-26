@@ -57,7 +57,11 @@ The answer still counts after you switch WhatsApp off, because the notes keep th
 
 ## Set it up
 
-You need [Node.js](https://nodejs.org) 20 or newer, and only for the reader.
+You need [Node.js](https://nodejs.org) 22.18 or newer, and only for the reader. Some of the packages under the library ask for that version.
+
+**Licences.** The code of the reader is MIT, like the rest of this repo. `npm ci` also downloads packages of others with their own licences. One of them, `libsignal` 6.0.1, which the library depends on, is GPL-3.0. Look at that before you pass on a copy that includes it.
+
+**Not yet tested live.** The install below skips the install scripts of packages. Whether the library and `protobufjs` then load and run has still to be checked against WhatsApp, with a spare number.
 
 1. Install the library. `npm ci` takes exactly the versions in `package-lock.json`:
 

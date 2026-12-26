@@ -7,7 +7,7 @@
   "type": "module",
   "main": "src/sync.js",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "start": "node --max-old-space-size=512 src/sync.js",

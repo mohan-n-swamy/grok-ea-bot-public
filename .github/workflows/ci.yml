@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        node: [20, 22, 24]
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -42,8 +42,8 @@ jobs:
         run: python tests/whatsapp_guard.py
       - name: The same in plain shell, so that a fault in the check above cannot hide a send call
         run: |
-          if grep -rnE 'sendMessage[[:space:]]*[(]' --exclude-dir=node_modules turiya_assistant readers bin; then exit 1; fi
-          if find . -path ./.git -prune -o -name 'outbox*.*js' -print | grep .; then exit 1; fi
+          if grep -rnE "sendMessage[[:space:]]*([?][.])?[[:space:]]*[(]|[[][[:space:]]*[\"'\`]sendMessage[\"'\`][[:space:]]*[]]" --exclude-dir=node_modules turiya_assistant readers bin; then exit 1; fi
+          if find . \( -name .git -o -name node_modules \) -prune -o -type f \( -iname 'outbox*.js' -o -iname 'outbox*.mjs' -o -iname 'outbox*.cjs' -o -iname 'outbox*.ts' -o -iname 'outbox*.tsx' -o -iname 'outbox*.jsx' \) -print | grep .; then exit 1; fi
           grep -qxF '    "@whiskeysockets/baileys": "7.0.0-rc14",' readers/whatsapp/package.json
       - run: node --test
         working-directory: readers/whatsapp

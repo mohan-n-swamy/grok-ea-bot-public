@@ -17,13 +17,21 @@ SCRIPTS = (".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx")
 SEND = re.compile("send" + r"Message\s*\(")                      # the receipt is called sendMessageAck, and that is allowed
 # In the reader also the name alone, under which it could be called in another way, and the other ways to send or change.
 WAYS = re.compile("send" + r"Message(?!Ack\b)|relay" + r"Message|sendNode|sendRawMessage|sendPresenceUpdate|sendReceipts?\b|readMessages"
-                  r"|chatModify|requestPairingCode|\bquery\s*\(|=\s*sock\b")
+                  r"|chatModify|requestPairingCode|\bquery\s*\(|=\s*sock\b"
+                  r"|\bgroup[A-Z]\w*|updateProfile\w*|updateBlockStatus|rejectCall|sendPeerDataOperation" + "Message")
 QUEUE = re.compile("out" + r"box|WA_SEND_ENABLED|WA_QUEUE_NOTE", re.I)
 SOCK = re.compile(r"\bsock\s*(?:\?\.|\.|\[)\s*(\w*)")          # what is used of the connection, also as sock[...]
 MEMBERS = {"ev", "ws", "end", "sendMessageAck"}
+# The connection is only handed to the two functions of status-ack.js, and its web socket is only listened to.
+BARE = re.compile(r"(?<!installStatusAck\()(?<!ackStatus\()\bsock\b(?!\s*(?:\?\.|\.|\[|=(?!=)))")
+WS = re.compile(r"\bws\s*(?:\?\.|\.|\[)\s*(\w*)")
+WS_MEMBERS = {"on", "eventNames"}
+WS_HANDED_ON = re.compile(r"(?<!hasStatusListener\()\bsock\s*\??\.\s*ws\b(?!\s*\??\.)")
+# The library makes a connection in one way only, and it is kept under the name that is watched here.
+MAKE = re.compile(r"\bmakeWASocket\b|\bbaileys\s*(?:\?\.|\.)\s*default\b|\bbaileys\s*(?:\?\.)?\s*\[")
 IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])([^'"]+)\1""")
 IMPORTS = {"node:crypto", "node:fs", "node:os", "node:path", "node:url", "./heartbeat.js", "./status-ack.js", "./version.js", *DEPENDENCIES}
-DYNAMIC = re.compile(r"\bimport\s*\(\s*[^'\"\s]|\brequire\s*\(|\bfetch\s*\(|\beval\s*\(|\bFunction\s*\(")
+DYNAMIC = re.compile(r"\bimport\s*\((?!\s*(?:'[^'\\]*'|\"[^\"\\]*\")\s*\))|\brequire\s*\(|\bfetch\s*\(|\beval\s*\(|\bFunction\s*\(")
 
 
 def _files(root):
@@ -34,9 +42,22 @@ def _files(root):
 
 def code_faults(text):
     """Every way in this source of the reader to do more than read."""
-    found = [m[0] for scan in (WAYS, QUEUE, DYNAMIC) for m in scan.finditer(text)]
+    found = [m[0] for scan in (WAYS, QUEUE, DYNAMIC, BARE, WS_HANDED_ON) for m in scan.finditer(text)]
+    found += [m[0] for m in WS.finditer(text) if m[1] not in WS_MEMBERS]
+    found += [m[0] for m in MAKE.finditer(text) if not (re.search(r"\bsock = \Z", text[:m.start()]) and text.startswith("(", m.end()))]
     found += [m[0] for m in SOCK.finditer(text) if m[1] not in MEMBERS]
     return found + [f"import {m[2]}" for m in IMPORT.finditer(text) if m[2] not in IMPORTS]
+
+
+def _bound(spec):
+    """(major, minor, patch) of a range that is one ">=" and nothing else, or None."""
+    m = re.fullmatch(r"\s*>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*", str(spec))
+    return tuple(int(n or 0) for n in m.groups()) if m else None
+
+
+def _node(one):
+    engines = one.get("engines")
+    return engines.get("node") if isinstance(engines, dict) else None
 
 
 def package_faults(package, lock):
@@ -53,6 +74,12 @@ def package_faults(package, lock):
         found.append("the lock file is for other dependencies")
     found += [f"{name} is not from the npm registry with a hash" for name, one in packages.items()
               if name and not (str(one.get("resolved", "")).startswith("https://registry.npmjs.org/") and one.get("integrity"))]
+    ours = _bound(_node(package))
+    if ours is None:
+        return found + ['engines.node must be one ">=" version']
+    # A package with another kind of range is not judged here.
+    found += [f"{name} needs Node {_node(one)}, more than engines.node in package.json" for name, one in packages.items()
+              if name and (_bound(_node(one)) or ours) > ours]
     return found
 
 
