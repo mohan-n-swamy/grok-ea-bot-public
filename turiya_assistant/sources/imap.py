@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone, tzinfo
 from email import message_from_bytes
+from email.errors import HeaderParseError
 from email.header import decode_header
 from email.message import Message
 from email.utils import getaddresses
@@ -24,6 +25,7 @@ from ..settings import Mailbox
 
 MAX_MESSAGES = 200       # the newest ones
 MAX_BYTES = 65_536       # of each message; the rest is not fetched
+MAX_TOTAL = (MAX_MESSAGES + 10) * 2 * MAX_BYTES  # of everything the server sends in one visit
 MAX_PEOPLE = 50          # of each message
 MAX_TEXT = 4_000
 BATCH = 25
@@ -35,10 +37,21 @@ EARLIER = re.compile(r"^(?:On\b[^\n]*(?:\n[^\n]+)?\bwrote:\s*$|-{2,} ?Original M
 
 
 class _Server(imaplib.IMAP4_SSL):
+    received = 0  # bytes so far
+
     def read(self, size: int) -> bytes:
         if size > 2 * MAX_BYTES:  # the server announces this number, and we asked for less
             raise SourceError("the mail server sent more than it was asked for")
-        return super().read(size)
+        return self._counted(super().read(size))
+
+    def readline(self) -> bytes:
+        return self._counted(super().readline())
+
+    def _counted(self, data: bytes) -> bytes:
+        self.received += len(data)
+        if self.received > MAX_TOTAL:  # many small answers must not add up without end
+            raise SourceError("the mail server sent more than it was asked for")
+        return data
 
 
 def _words(value) -> str:
@@ -47,7 +60,7 @@ def _words(value) -> str:
     try:
         for part, charset in decode_header(str(value)):
             out += [_decode(part, charset) if isinstance(part, bytes) else part]
-    except ValueError:  # HeaderParseError is one of these
+    except (HeaderParseError, ValueError):
         return str(value)
     return "".join(out)
 
@@ -156,20 +169,26 @@ def _messages(server: _Server, numbers: list[bytes]) -> Iterator[tuple[bytes, by
                 yield part[0] + b" " + after, part[1]
 
 
+def _quoted(text: str) -> str:
+    """One argument of a command. imaplib quotes the password itself, and nothing else."""
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
 def _read(server: _Server, box: Mailbox, password: str, zone: tzinfo, now: datetime, days: int) -> list[dict]:
     try:
-        server.login(box.user, password)
+        server.login(_quoted(box.user), password)
     except (imaplib.IMAP4.abort, OSError):
         raise
     except (imaplib.IMAP4.error, ValueError):  # its message holds the server's answer
         raise SourceError("the mail server refused the sign-in") from None
-    name = box.folder.replace("\\", "\\\\").replace('"', '\\"')
-    if server.select(f'"{name}"', readonly=True)[0] != "OK":  # EXAMINE
+    if server.select(_quoted(box.folder), readonly=True)[0] != "OK":  # EXAMINE
         raise SourceError("the mail folder could not be opened")
     first = now.date() - timedelta(days=days)
     since = first - timedelta(days=1)  # the server counts days in a time zone of its own
     found = _ok(server.uid("SEARCH", "SINCE", f"{since.day}-{MONTHS[since.month - 1]}-{since.year}"))
-    numbers = sorted((found[0] or b"").split(), key=int)[-MAX_MESSAGES:]
+    every = b" ".join(line for line in found if line).split()  # the answer can come in more than one line
+    numbers = sorted(every, key=int)[-MAX_MESSAGES:]
     validity = (server.response("UIDVALIDITY")[1] or [None])[0] or b"0"
     out = []
     for meta, raw in _messages(server, numbers):
@@ -181,13 +200,29 @@ def _read(server: _Server, box: Mailbox, password: str, zone: tzinfo, now: datet
     return out
 
 
+def _close(server: _Server, worked: bool) -> None:
+    """Says goodbye only after a visit that worked. After a failure the server may never answer, or may still be
+    sending, so waiting for it would take a second time limit.
+    """
+    if worked:
+        try:
+            server.logout()
+            return
+        except (imaplib.IMAP4.error, OSError, SourceError):
+            pass  # logout() closes the connection only when it works
+    with suppress(OSError):
+        server.shutdown()
+
+
 def records(box: Mailbox, password: str, zone: tzinfo, now: datetime, days: int, timeout: float) -> list[dict]:
     if any(ch < " " or ch > "~" for ch in password):
         raise SourceError("the mail password holds a character that cannot be sent")
-    server = None
+    server, worked = None, False
     try:
         server = _Server(box.server, box.port, ssl_context=ssl.create_default_context(), timeout=timeout)
-        return _read(server, box, password, zone, now, days)
+        found = _read(server, box, password, zone, now, days)
+        worked = True
+        return found
     except (socket.timeout, TimeoutError):  # two names on Python 3.9
         raise SourceError(TIMED_OUT) from None
     except ssl.SSLCertVerificationError:
@@ -198,8 +233,4 @@ def records(box: Mailbox, password: str, zone: tzinfo, now: datetime, days: int,
         raise SourceError("the mail server's answer made no sense") from None
     finally:
         if server is not None:
-            try:
-                server.logout()
-            except (imaplib.IMAP4.error, OSError):
-                with suppress(OSError):
-                    server.shutdown()  # logout() does this only when it works
+            _close(server, worked)

@@ -29,7 +29,7 @@ An app password opens your whole mailbox, not only for reading. The assistant on
 
    ```bash
    mkdir -p ~/.config/turiya-assistant
-   cat > ~/.config/turiya-assistant/mail-password
+   (umask 077; cat > ~/.config/turiya-assistant/mail-password)
    chmod 600 ~/.config/turiya-assistant/mail-password
    ```
 
@@ -54,7 +54,7 @@ The [private address](https://support.google.com/calendar/answer/37648) lets any
 3. Save it in the same way as the password:
 
    ```bash
-   cat > ~/.config/turiya-assistant/calendar-address
+   (umask 077; cat > ~/.config/turiya-assistant/calendar-address)
    chmod 600 ~/.config/turiya-assistant/calendar-address
    ```
 

@@ -1040,8 +1040,10 @@ class NoWayToSend(unittest.TestCase):
         """Every way in this source to change a mailbox, or to mark a message as read."""
         found = []
         for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"BODY\[|RFC822", node.value):
-                found.append(node.value)                                # BODY.PEEK[ is the one that leaves no mark
+            if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+                text = node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
+                if re.search(r"BODY\[|RFC822", text, re.I):              # BODY.PEEK[ is the one that leaves no mark
+                    found.append(text)
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "attr", getattr(node.func, "id", ""))
@@ -1049,7 +1051,7 @@ class NoWayToSend(unittest.TestCase):
                 found.append(name)
             if name == "select" and not any(k.arg == "readonly" and getattr(k.value, "value", None) is True for k in node.keywords):
                 found.append("select without readonly=True")
-            if name == "uid" and getattr(node.args[0], "value", None) not in ("SEARCH", "FETCH"):
+            if name == "uid" and (not node.args or getattr(node.args[0], "value", None) not in ("SEARCH", "FETCH")):
                 found.append("uid")
         return found
 
@@ -1061,7 +1063,9 @@ class NoWayToSend(unittest.TestCase):
         for planted in ("s.store(b'1', '+FLAGS', 'x')", "s.append('INBOX', None, None, b'')", "s.expunge()", "s.delete('INBOX')",
                         "s.select('INBOX')", "s.select('INBOX', readonly=False)", "s.select('INBOX', readonly=x)",
                         "s.uid('STORE', '1')", "s.uid(x, '1')", "s.uid('FETCH', '1', '(BODY[])')", "s.uid('FETCH', '1', f'(BODY[]<0.{n}>)')",
-                        "s.uid('FETCH', '1', '(RFC822)')", "getattr(s, x)()", "s._simple_command('STORE')"):
+                        "s.uid('FETCH', '1', '(RFC822)')", "getattr(s, x)()",
+                        "s.uid('FETCH', '1', '(body[])')", "s.uid('FETCH', '1', '(Rfc822)')", "s.uid('FETCH', '1', b'(BODY[])')",
+                        "s.uid()", "s.uid(command='STORE')", "s._simple_command('STORE')"):
             with self.subTest(planted=planted):
                 self.assertTrue(self.changes_mail(planted))
         self.assertEqual(self.changes_mail("s.select('INBOX', readonly=True); s.uid('FETCH', '1', '(BODY.PEEK[])')"), [])

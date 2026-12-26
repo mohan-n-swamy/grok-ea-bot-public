@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 from ..collect import TIMED_OUT, SourceError
 
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# Not on the open internet, but some versions of Python say they are (CVE-2024-4032 among them).
+REFUSED = tuple(map(ipaddress.ip_network, ("198.18.0.0/15", "64:ff9b:1::/48", "100::/64")))
 
 
 def public(address: str) -> bool:
@@ -24,6 +26,8 @@ def public(address: str) -> bool:
             return public(str(inner))
         if ip.is_site_local:
             return False
+    if any(ip in network for network in REFUSED):
+        return False
     return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_unspecified)
 
 
@@ -58,13 +62,13 @@ class _Connection(http.client.HTTPSConnection):
 def fetch(address: str, limit: int, timeout: float) -> bytes:
     try:
         url = urlsplit(address)
-        host, port = url.hostname, url.port or 443
+        host, port = url.hostname, 443 if url.port is None else url.port
         address.encode("ascii")
     except ValueError:
         raise SourceError("the address is not a web address") from None
     if url.scheme != "https":
         raise SourceError("the address must start with https://")
-    if not host or url.username is not None or url.password is not None or any(ch <= " " or ch == "\x7f" for ch in address):
+    if not host or port == 0 or url.username is not None or url.password is not None or any(ch <= " " or ch == "\x7f" for ch in address):
         raise SourceError("the address is not a web address")
     connection, answer = _Connection(host, port, timeout), None
     try:

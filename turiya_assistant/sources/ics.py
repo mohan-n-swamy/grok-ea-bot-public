@@ -13,6 +13,10 @@ from ..collect import Person, SourceError
 
 MAX_BYTES = 10_000_000
 MAX_TEXT = 4_000
+MAX_EVENTS = 2_000  # the ones nearest to now
+MAX_PEOPLE = 50     # invited to each event
+MAX_TITLE = 300     # also of a name or an address
+MAX_LINK = 2_000    # a longer one is left out, because a cut link leads somewhere else
 FOLDED = re.compile(rb"\r?\n[ \t]")
 WHEN = re.compile(r"(\d{8})(?:T(\d{6})(Z?))?")
 WANTED = {"UID", "SUMMARY", "DESCRIPTION", "DTSTART", "DTEND", "ORGANIZER", "ATTENDEE", "RECURRENCE-ID", "STATUS", "URL"}
@@ -89,7 +93,8 @@ def _when(params: dict[str, str], value: str, zone: tzinfo) -> tuple[datetime, b
 
 def _person(params: dict[str, str], value: str) -> dict[str, str]:
     email = value.strip()[7:].strip() if value.strip().lower().startswith("mailto:") else ""
-    return {"name": params.get("CN", "").strip() or email or "Unknown", "email": email}
+    email = email[:MAX_TITLE]
+    return {"name": params.get("CN", "").strip()[:MAX_TITLE] or email or "Unknown", "email": email}
 
 
 def records(data: bytes, zone: tzinfo, owner: Person, now: datetime, days: int) -> list[dict]:
@@ -113,12 +118,15 @@ def records(data: bytes, zone: tzinfo, owner: Person, now: datetime, days: int) 
         # Without a UID, what it says stands in for one. One moved date of a series has the UID of the whole series.
         key = [text("UID") or f"{event['DTSTART'][0][1]} {text('SUMMARY')}", text("RECURRENCE-ID")]
         me = {"name": owner.name, "email": owner.email}
+        link = text("URL")
         out.append({
             "id": "c-" + hashlib.sha256("\0".join(key).encode("utf-8", "replace")).hexdigest()[:20],
             "time": start.isoformat(), "end": None if all_day or end is None else end.isoformat(), "all_day": all_day,
             "from": _person(*event["ORGANIZER"][0]) if "ORGANIZER" in event else me,
-            "to": [_person(*one) for one in event.get("ATTENDEE", [])],
-            "title": (text("SUMMARY") or "(no title)") +
+            "to": [_person(*one) for one in event.get("ATTENDEE", [])[:MAX_PEOPLE]],
+            "title": (text("SUMMARY")[:MAX_TITLE] or "(no title)") +
                      ("" if known and end_known else " (its time zone is not known here, so check the time)"),
-            "text": text("DESCRIPTION")[:MAX_TEXT], "link": text("URL")})
+            "text": text("DESCRIPTION")[:MAX_TEXT], "link": link if len(link) <= MAX_LINK else ""})
+    if len(out) > MAX_EVENTS:  # a calendar file is in no useful order, so keep today's and drop the far ones
+        out = sorted(out, key=lambda r: abs(datetime.fromisoformat(r["time"]) - now))[:MAX_EVENTS]
     return out

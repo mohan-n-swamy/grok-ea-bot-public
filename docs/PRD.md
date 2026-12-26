@@ -64,7 +64,7 @@ Work arrives by mail, calendar and chat. People lose track of who owes what to w
 - Times in the JSON source files have no time zone. They are read as local time.
 - A repeating meeting shows only on its first date. The later dates (`RRULE`) are not worked out.
 - An event with a time zone this computer does not know keeps its written time, and its title says so.
-- Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Your own notes make no to-dos.
+- Mail: the newest 200 messages in one folder, and the first 64 KB of each. Notes: the newest 200 files. Calendar: the 2,000 events nearest to now, and 50 people invited to each. Your own notes make no to-dos.
 - A calendar address that redirects is refused.
 - Open Brain has a place in the route and the status, but no adapter ships yet.
 - A to-do disappears from the list when its message is no longer in the source. The archive in part 5 fixes this.

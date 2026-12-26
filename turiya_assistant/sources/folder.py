@@ -26,7 +26,8 @@ def _text(data: bytes) -> str | None:
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as err:
-        if len(data) == MAX_BYTES and err.start >= MAX_BYTES - 3:  # our own cut went through a letter
+        cut = len(data) == MAX_BYTES and err.start >= MAX_BYTES - 3 and err.reason == "unexpected end of data"
+        if cut:  # our own limit went through a letter
             return data[:err.start].decode("utf-8-sig")
         return None
 
@@ -47,7 +48,9 @@ def records(folders: tuple[Path, ...], private: tuple[str, ...], zone: tzinfo, o
                 recent[str(vault.root / rel)] = (stamp, when, vault, rel)
 
     out = []
-    for path, (stamp, when, vault, rel) in sorted(recent.items(), key=lambda i: (i[1][0], i[0]), reverse=True)[:MAX_FILES]:
+    for path, (stamp, when, vault, rel) in sorted(recent.items(), key=lambda i: (i[1][0], i[0]), reverse=True):
+        if len(out) == MAX_FILES:  # counted here, so the notes skipped below take no places
+            break
         try:
             data = vault.load(rel, MAX_BYTES)
         except OSError:

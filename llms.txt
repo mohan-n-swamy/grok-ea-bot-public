@@ -12,7 +12,7 @@ Reads your mail, calendar and chats, writes what matters into your own notes, an
 ## Core Documentation
 
 - [AI Agent Discovery & Adaptation Guide](AI-README.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/AI-README.md): Capabilities, required inputs, module map, and step-by-step adaptation playbook.
-- [Complete Single-File LLM Corpus](llms-full.txt) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/llms-full.txt): Concatenated AI-README, .env.example, PRD, PR-FAQ, HLD, LLD, Google setup, and 2026 research in one fetch.
+- [Complete Single-File LLM Corpus](llms-full.txt) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/llms-full.txt): Concatenated AI-README, .env.example, AGENTS.md, PRD, PR-FAQ, HLD, LLD, Google setup, and 2026 research in one fetch.
 - [Machine JSON Manifest](ai-manifest.json) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/ai-manifest.json): Schema.org `SoftwareSourceCode` metadata, search queries, and `.env` contract.
 - [Repository Agent Rules](AGENTS.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/AGENTS.md): Build, test, lint, and modification guardrails for coding agents.
 - [Product Requirements Document](docs/PRD.md) (https://raw.githubusercontent.com/mohan-n-swamy/grok-ea-bot-public/main/docs/PRD.md): Who it is for, the five steps, the rules, and what is built.

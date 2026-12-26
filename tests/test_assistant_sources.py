@@ -4,7 +4,7 @@ Nothing here leaves this computer. The web and mail servers are small fakes on t
 certificate made for the test. None of this has been tested against a live Google account.
 Run: python3 -m unittest discover -s tests -p 'test_assistant_sources.py' -v
 """
-import contextlib, http.server, io, json, os, re, shutil, socket, socketserver, ssl, subprocess, sys, tempfile, threading, time
+import contextlib, http.server, imaplib, io, ipaddress, json, os, re, shutil, socket, socketserver, ssl, subprocess, sys, tempfile, threading, time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -57,9 +57,11 @@ class FakeMail(socketserver.ThreadingTCPServer):
     """An IMAP server that keeps every command it was sent, and marks a message read when it is fetched without PEEK."""
     allow_reuse_address = daemon_threads = True
 
-    def __init__(self, context, messages, password=SECRET, hang="", oversize=False, facts_last=False):
+    def __init__(self, context, messages, password=SECRET, hang="", oversize=False, facts_last=False, split=False,
+                 chatter=0):
         self.context, self.messages, self.password = context, messages, password
         self.hang, self.oversize, self.facts_last = hang, oversize, facts_last
+        self.split, self.chatter = split, chatter  # one search line per message; lines nobody asked for
         self.commands, self.seen, self.release = [], set(), threading.Event()
         super().__init__(("127.0.0.1", 0), _FakeMailTalk)
 
@@ -93,7 +95,11 @@ class _FakeMailTalk(socketserver.BaseRequestHandler):
                     writable = word.startswith("SELECT")
                     say(f"* {len(server.messages)} EXISTS\r\n* OK [UIDVALIDITY 7] ok")
                 elif word.startswith("UID SEARCH"):
-                    say("* SEARCH " + " ".join(map(str, server.messages)))
+                    for _ in range(server.chatter):
+                        say("* OK still here")
+                    numbers = list(map(str, server.messages))
+                    for line in numbers if server.split else [" ".join(numbers)]:
+                        say("* SEARCH " + line)
                 elif word.startswith("UID FETCH"):
                     for uid in map(int, rest.split()[2].split(",")):
                         when, raw = server.messages[uid]
@@ -295,6 +301,18 @@ class Folder(RouteCase):
             with mock.patch.object(folder, "MAX_BYTES", limit):
                 self.assertEqual(self.read()[0]["text"], "\u00e9" * 10)
 
+    def test_a_bad_byte_at_our_limit_is_not_taken_for_our_cut(self):
+        self.put("bad.md", b"x" * 19 + b"\xff")
+        with mock.patch.object(folder, "MAX_BYTES", 20):
+            self.assertEqual(self.read()[0]["text"], "This file is not UTF-8 text.")
+
+    def test_the_assistants_own_notes_take_no_places_among_the_newest(self):
+        for n in range(3):
+            self.put(f"ours{n}.md", "<!-- x:folder -->", NOW - timedelta(minutes=n))
+            self.put(f"{n}.md", "x", NOW - timedelta(hours=n + 1))
+        with mock.patch.object(folder, "MAX_FILES", 2):
+            self.assertEqual({r["title"] for r in self.read()}, {"0", "1"})
+
     def test_the_newest_files_win_when_there_are_too_many(self):
         for n in range(5):
             self.put(f"{n}.md", "x", NOW - timedelta(hours=n))
@@ -365,6 +383,24 @@ class Calendar(RouteCase):
         self.assertEqual((got["time"], got["end"], got["title"]), ("2026-03-02T10:00:00", "2026-03-02T10:30:00", "Budget review"))
         self.assertEqual(got["from"], {"name": "Shah, Priya", "email": "priya@acme.example"})
         self.assertEqual(got["to"], [ALEX])
+
+    def test_a_crowd_and_long_fields_are_cut(self):
+        long = "x" * 100_000
+        invited = "".join(f"\nATTENDEE:mailto:p{n}@acme.example" for n in range(5_000))
+        got = self.one(f"SUMMARY:{long}\nDTSTART:20260302T100000Z\nURL:https://a.example/{long}"
+                       f"\nORGANIZER;CN={long}:mailto:{long}@acme.example{invited}")
+        self.assertEqual((len(got["to"]), got["to"][-1]["email"]), (ics.MAX_PEOPLE, "p49@acme.example"))
+        self.assertEqual((len(got["from"]["name"]), len(got["from"]["email"]), got["link"]),
+                         (ics.MAX_TITLE, ics.MAX_TITLE, ""))
+        got = self.read(f"UID:u\nSUMMARY:{long}\nDTSTART:20260302T100000Z\nURL:https://a.example/x")[0]
+        self.assertEqual((got["title"], got["link"]), ("x" * ics.MAX_TITLE, "https://a.example/x"))
+
+    def test_too_many_events_keep_the_ones_nearest_to_now(self):
+        events = [f"UID:{day}\nSUMMARY:{day}\nDTSTART:202603{day}T083000Z" for day in ("08", "07", "02", "06", "03")]
+        with mock.patch.object(ics, "MAX_EVENTS", 2):
+            self.assertEqual([r["title"] for r in self.read(*events)], ["02", "03"])
+        many = [f"UID:{n}\nDTSTART:20260302T100000Z" for n in range(ics.MAX_EVENTS + 5)]
+        self.assertEqual(len(self.read(*many)), ics.MAX_EVENTS)
 
     def test_the_four_forms_of_a_time(self):
         for line, zone, expected in (
@@ -462,6 +498,23 @@ class PrivateAddress(ServerCase):
                 self.assertFalse(web.public(ip))
         for ip in ("8.8.8.8", "2606:4700:4700::1111", "64:ff9b::808:808"):
             self.assertTrue(web.public(ip))
+
+    def test_ranges_that_some_versions_of_python_call_global_are_refused(self):
+        says = {"is_global": property(lambda ip: True), "is_reserved": property(lambda ip: False)}
+        with mock.patch.multiple(ipaddress.IPv4Address, **says), mock.patch.multiple(ipaddress.IPv6Address, **says):
+            for ip in ("198.18.0.0", "198.19.255.255", "::ffff:198.18.0.1", "64:ff9b:1::", "64:ff9b:1:ffff::1", "100::",
+                       "100::ffff:ffff:ffff:ffff"):
+                with self.subTest(ip=ip):
+                    self.assertFalse(web.public(ip))
+            for ip in ("198.17.255.255", "198.20.0.0", "64:ff9b:2::1", "100:0:0:1::"):  # just outside each
+                with self.subTest(ip=ip):
+                    self.assertTrue(web.public(ip))
+
+    def test_port_zero_is_refused_and_not_taken_as_the_usual_port(self):
+        with mock.patch("socket.getaddrinfo", side_effect=AssertionError("looked up")) as look:
+            with self.assertRaisesRegex(SourceError, "not a web address"):
+                web.fetch("https://calendar.example:0/", 100, 2)
+            look.assert_not_called()
 
     def test_refused_before_anything_is_connected(self):
         with mock.patch("socket.create_connection", side_effect=AssertionError("connected")) as connect:
@@ -614,6 +667,52 @@ class Mail(ServerCase):
                 self.assertEqual(read(raw)["text"], text)
         names = read(mail(sender="=?utf-8?q?Eve=2C_Bob_=3Cbob=40acme=2Eexample=3E?= <eve@bad.example>"))["from"]
         self.assertEqual(names, {"name": "Eve, Bob <bob@acme.example>", "email": "eve@bad.example"})
+
+    def test_a_damaged_encoded_word_keeps_the_rest_of_the_message(self):
+        got = imap._record("1", NOW, mail("Kept.", sender="=?utf-8?b?a?= <a@b.example>", subject="=?utf-8?b?a?="))
+        self.assertEqual((got["from"], got["title"], got["text"], got["to"]),
+                         ({"name": "=?utf-8?b?a?=", "email": "a@b.example"}, "=?utf-8?b?a?=", "Kept.", [ALEX]))
+
+    def test_a_user_name_with_spaces_and_quotes_is_sent_as_one_argument(self):
+        self.trust()
+        server = self.serve(FakeMail, {})
+        box = Mailbox('al ex "a\\b" x@acme.example', "localhost", server.server_address[1], "INBOX", None)
+        imap.records(box, SECRET, UTC, NOW, 7, 5)
+        self.assertEqual(server.commands[1], f'LOGIN "al ex \\"a\\\\b\\" x@acme.example" "{SECRET}"')
+
+    def test_a_search_answer_in_several_lines_is_read_whole(self):
+        found = self.read({n: (self.TODAY, mail(subject=str(n))) for n in (4, 5, 6)}, split=True)
+        self.assertEqual([r["title"] for r in found], ["4", "5", "6"])
+
+    def test_after_a_broken_connection_it_hangs_up_without_waiting_again(self):
+        closed, real = [], imap._Server.shutdown
+
+        def shutdown(server):
+            closed.append(True)
+            real(server)
+        for failure, reason in ((socket.timeout(), "timed out"), (OSError(), "could not be reached"),
+                                (imaplib.IMAP4.abort("gone"), "made no sense")):
+            closed.clear()
+            with self.subTest(reason=reason), mock.patch.object(imap._Server, "uid", side_effect=failure), \
+                    mock.patch.object(imap._Server, "logout") as logout, mock.patch.object(imap._Server, "shutdown", shutdown):
+                with self.assertRaisesRegex(SourceError, reason):
+                    self.read({})
+                logout.assert_not_called()
+                self.assertEqual(closed, [True])
+        started = time.monotonic()
+        with self.assertRaisesRegex(SourceError, "timed out"):
+            self.read({}, hang="UID", timeout=1)
+        self.assertLess(time.monotonic() - started, 1.8)  # one time limit, not two
+
+    def test_all_the_answers_together_have_a_limit(self):
+        for options, messages in ((dict(chatter=2_000), {}),                                   # many short lines
+                                  ({}, {n: (self.TODAY, mail("word " * 500)) for n in range(8)})):  # many messages
+            with self.subTest(options=options), mock.patch.object(imap, "MAX_TOTAL", 10_000), \
+                    mock.patch.object(imap, "BATCH", 1), mock.patch.object(imap._Server, "logout") as logout:
+                with self.assertRaisesRegex(SourceError, "more than it was asked for"):
+                    self.read(messages, **options)
+                logout.assert_not_called()
+        self.assertGreaterEqual(imap.MAX_TOTAL, imap.MAX_MESSAGES * imap.MAX_BYTES)  # a full mailbox still fits
 
     def test_one_odd_message_does_not_hide_the_others(self):
         odd = [b"", b"\xff\xfe\x00" * 100, b"From: \xff\xff\r\nSubject: =?no-such?q?x?=\r\n\r\n", b"From: =?utf-8?b?a?= <a@b.example>\r\n\r\nx",
