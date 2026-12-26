@@ -91,7 +91,8 @@ def leaving(rel: str, old: str, new: str) -> dict[str, tuple[str, str, str]]:
         found = ROW_ID.search(row)
         if (person and heading != HISTORY) or (found[1] in ids if found else row in texts):
             continue
-        box, text = ROW.match(ROW_ID.sub("", row)).groups()
+        box, text = ROW.match(row).groups()
+        text = ROW_ID.sub("", text)  # after the split: a row that is only an ID has nothing left before it
         if text:
             key = found[1] if found else "i-" + hashlib.sha256(row.encode("utf-8", "surrogateescape")).hexdigest()[:10]
             place = person_link(rel[len("People/"):-len(".md")]) if person else heading
@@ -114,10 +115,17 @@ def archive_rows(leavers: list[dict[str, tuple[str, str, str]]], archive: dict[s
     return [f"- {box}{' · '.join(filter(None, (', '.join(places), text)))} ^{key}" for key, (box, places, text) in rows.items()]
 
 
-def archive_note(rows: list[str], archive: dict[str, str], today: date) -> tuple[str, str, str]:
-    """The note for this month, its first lines if it is new, and the rows under the day they were archived."""
-    rel, title = f"{ARCHIVE}/{today:%Y-%m}.md", f"## Archived on {day(today)}"
-    titles = [line.rstrip() for line in archive.get(rel, "").split("\n") if line.startswith("## ")]
+def archive_path(today: date) -> str:
+    return f"{ARCHIVE}/{today:%Y-%m}.md"
+
+
+def archive_note(rows: list[str], inside: str, today: date) -> tuple[str, str, str]:
+    """The note for this month, its first lines if it is new, and the rows under the day they were archived.
+
+    `inside` is what that note has between its archive markers now. Headings outside them are the person's own.
+    """
+    rel, title = archive_path(today), f"## Archived on {day(today)}"
+    titles = [line.rstrip() for line in inside.split("\n") if line.startswith("## ")]
     head = (f"# Archive: {today:%B %Y}\n\nWhat is no longer in your sources, and so has left the to-do list and the "
             "person notes. An empty box was never ticked. Rows are only added here, never changed.")
     return rel, head, "\n".join(rows if titles[-1:] == [title] else ["", title, *rows])

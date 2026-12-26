@@ -7,9 +7,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-from test_assistant_demo import BRIEF, DAILY, SAMPLES, TODO  # noqa: E402
+from test_assistant_demo import BRIEF, DAILY, ROOT, SAMPLES, TODO  # noqa: E402
 from test_assistant_route import RouteCase  # noqa: E402
-from turiya_assistant import file  # noqa: E402
+from turiya_assistant import answer, file  # noqa: E402
 from turiya_assistant.collect import Source  # noqa: E402
 from turiya_assistant.vault import Vault, VaultError  # noqa: E402
 
@@ -401,6 +401,168 @@ class LinksOut(FilingCase):
         text = "Please see [x](private/x) and [[private/y]] today."
         self.demo("--samples", self.samples(mail=self.mail(text)))
         self.assertIn(r'"Please see \[x\](private/x) and \[\[private/y\]\] today."', self.text(TODO))
+
+
+class LinkGuard(FilingCase):
+    """What the check makes of a link, one way of writing it at a time."""
+
+    def setUp(self):
+        super().setUp()
+        (self.vault / "Work").mkdir(parents=True)
+        (self.tmp / "outside").mkdir()
+        (self.vault / "Escape").symlink_to(self.tmp / "outside")
+        (self.vault / "Inside").symlink_to("Work")                     # "Inside/.." is the notes folder itself
+
+    def written(self, text, rel="To-do.md", private=("private", "0.capture")):
+        vault = Vault(self.vault, private)
+        vault.write_blocks(rel, {"todo": text})
+        return vault.block(rel, "todo")[1:-1]
+
+    def assertBecomes(self, cases, **kw):
+        for text, plain in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.written(text, **kw), plain)
+
+    def assertKept(self, *texts, **kw):
+        self.assertBecomes({text: text for text in texts}, **kw)
+
+    def test_a_backslash_is_read_as_a_slash_too(self):
+        self.assertBecomes({r"[plan](private\plan.md)": "plan", "[plan](private%5cplan.md)": "plan",
+                            "[plan](private%5Cplan.md)": "plan", r"[[private\plan]]": "a note",
+                            r"[plan](..\..\outside.md)": "plan", r"[[..\outside|the plan]]": "the plan",
+                            r"[plan](<Work\..\private\plan.md>)": "plan", r"[plan](0\.capture/plan.md)": "plan"})
+        self.assertKept(r"[[Work/a\|the a]]", r"[a](Work\a.md)")       # "\|" is how a table writes "|"
+
+    def test_going_in_and_out_again_does_not_get_past(self):
+        for rel in ("To-do.md", "Daily/2026-03-02.md"):
+            up = "" if rel == "To-do.md" else "../"
+            self.assertBecomes({f"[x]({up}private/..)": "x", f"[x]({up}Escape/..)": "x", f"[x]({up}Inside/..)": "x",
+                                "[[private/..]]": "a note", "[[Escape/..]]": "a note", "[[Inside/..]]": "a note",
+                                "[x](../private/..)": "x", f"[x]({up}private/%2e%2e)": "x"}, rel=rel)
+        self.assertBecomes({"[x](..)": "x", "[x](Work/../..)": "x"}, rel="Daily/2026-03-02.md")
+        self.assertKept("[x](#later)", "[[#later]]", "[x]()", "[x](Work/a.md#part)")
+
+    def test_a_private_name_in_percent_code_is_read_as_utf_8(self):
+        composed, decomposed = "Caf\u00e9", "Cafe\u0301"
+        targets = ("Caf%C3%A9/note.md", "Caf%c3%a9/note.md", "Cafe%CC%81/note.md", "Work/../CAF%C3%89/note.md")
+        for name in (composed, decomposed):
+            self.assertBecomes({f"[x]({target})": "x" for target in targets}, private=(name,))
+            self.assertBecomes({f"[[{target}]]": "a note" for target in targets}, private=(name,))
+        self.assertKept("[x](Caf%C3%A9/note.md)", "[x](Caf%FF/note.md)")  # not private here, and not UTF-8
+
+    def test_spaces_titles_and_parentheses(self):
+        self.assertBecomes({
+            "[plan]( private/plan.md )": "plan", "[plan](\nprivate/plan.md\n)": "plan", "[plan]( <private/plan.md> )": "plan",
+            '[plan](private/plan.md "the title")': "plan", "[plan](private/plan.md 'the title')": "plan",
+            "[plan](private/plan.md (the title))": "plan", r'[plan](private/plan.md "a \" quote")': "plan",
+            "[plan](private/plan(1).md)": "plan", "[plan](Work/a(1)/../../private/x.md)": "plan",
+            r"[plan](private/plan\).md)": "plan", "[plan](private/my plan.md)": "plan",
+            "[plan](private/plan (old).md)": "plan", '[plan](private/plan.md "no end)': "plan",
+            "> [plan](\n> private/plan.md\n> )": "> plan"})
+        self.assertKept('[a](Work/a(1).md "private/x")', "[a](<Work/my note.md> 'the title')", "[a] (private)",
+                        "[a](and private things)", "[x](Note: call Bob)", "- [a](/tmp\n- keep this row)")
+
+    def test_brackets_inside_brackets_and_escapes(self):
+        self.assertBecomes({
+            "[![img](ok.png)](private/plan.md)": "![img](ok.png)", "[![img](private/x.png)](ok.md)": "[img](ok.md)",
+            "[a [b] c](private/plan.md)": "a [b] c", "![shot](private/s.png)": "shot", "![[private/s.png]]": "!a note",
+            "\\\\[plan](private/plan.md)": "\\\\plan", "\\\\[[private/plan]]": "\\\\a note",
+            "[](private/plan.md)": "a note", "[[private/plan|see [1]]]": "see [1]", "[[x]](private/plan.md)": "[x]",
+            "[a`](x`)](private/plan.md)": "[a`](x`)]", "[[a](private/x)](private/y)": "a"})
+        self.assertKept(r"\[plan](private/plan.md)", "\\\\\\[plan](private/plan.md)", r"[plan\](private/plan.md)",
+                        r"\[\[private/plan\]\]")
+
+    def test_only_web_and_mail_schemes_stay_links(self):
+        self.assertBecomes({
+            f"[x]({target})": "x" for target in (
+                "obsidian://open?file=private/plan", "<obsidian://open?file=private/plan>", "C:/Users/secret.md",
+                r"C:\Users\secret.md", "< file:///etc/passwd>", " FILE:///etc/passwd ", "ftp://files.example/a",
+                "javascript:alert(1)", r"obsidian\://open?file=private/plan", "f&#105;le:///etc/passwd",
+                r"f&#105;le\:///etc/passwd", "pri&#118;ate/plan.md", "C:/My Notes/secret.md")})
+        self.assertBecomes({"[[obsidian://open?file=private/plan]]": "a note"})
+        self.assertKept("[a](https://example.com/private/x)", "[a](HTTP://example.com/a_(b))",
+                        '[a](https://example.com "the title")', "[a](<mailto:priya@acme.example>)")
+
+    def test_rows_added_to_the_archive_cannot_carry_a_marker(self):
+        vault = Vault(self.vault)
+        crafted = ("- <!-- /x:archive -->", "- <!-- x:archive -->", "- <!--x:todo-->", "- <!--  / X : mail -->",
+                   "- <!-[-](private/a) /x:archive -->", "- <[!](private/a)-- x:archive -->")
+        for _ in range(2):                                              # the first run makes the block, the next adds
+            for row in crafted:
+                self.assertTrue(vault.add_to_archive(ARCHIVE, "# A", row))
+                text = vault.block(ARCHIVE, "archive")                  # raises if a marker got in
+                self.assertNotIn("<!--", text)
+                self.assertIn("&lt;!--", text)
+        self.assertEqual(self.text(ARCHIVE).count("<!--"), 2)
+
+    def test_a_crafted_row_of_your_own_leaves_the_archive_usable(self):
+        self.go()
+        row = "- <!-[-](private/a) /x:archive --> mine"
+        (self.vault / TODO).write_text(self.text(TODO).replace("## You owe\n", "## You owe\n" + row + "\n"), encoding="utf-8")
+        self.assertEqual(self.go().problems, [])
+        self.assertIn("&lt;!-- /x:archive --> mine ^i-", self.text(ARCHIVE))
+        self.assertEqual(self.go("m-001").problems, [])
+        self.assertEqual(len([r for r in self.rows("signed quote") if "^t-" in r]), 1)
+
+
+class RowsAndTicks(FilingCase):
+    BARE = ("- ^i-0123456789", "- ^t-0123456789", "- [ ] ^t-abcdefabcd", "* [x]  ^i-abcdefabcd")
+
+    def test_a_row_that_is_only_an_id_is_passed_over(self):
+        for rel in (TODO, PRIYA):
+            old = "## Mail, meetings and chats\n" + "\n".join(self.BARE)
+            self.assertEqual(file.leaving(rel, old, ""), {})
+        self.go()
+        for rel, heading in ((TODO, "## You owe\n"), (PRIYA, "## Mail, meetings and chats\n")):
+            (self.vault / rel).write_text(self.text(rel).replace(heading, heading + "\n".join(self.BARE) + "\n"),
+                                          encoding="utf-8")
+        self.assertEqual(self.go().problems, [])
+        self.assertFalse((self.vault / "Archive").exists())
+
+    def test_the_todo_list_waits_while_the_archive_cannot_be_read(self):
+        self.go()
+        self.tick("signed quote")
+        self.go("m-001", now="2026-03-09T08:30")                        # the tick is now only in the archive
+        away = self.tmp / "away"
+        (self.vault / "Archive").rename(away)
+        (self.vault / "Archive").symlink_to(away)
+        todo = (self.vault / TODO).read_bytes()
+        result = self.go(now="2026-03-10T08:30")                        # it is back, and nothing leaves
+        self.assertIn(f"{TODO}: left as it is, because the archive could not be read for your ticks", result.problems)
+        self.assertEqual((self.vault / TODO).read_bytes(), todo)
+        self.assertEqual(result.status["steps"]["file"]["state"], "failed")
+        (self.vault / "Archive").unlink()
+        away.rename(self.vault / "Archive")
+        self.assertEqual(self.go(now="2026-03-10T08:30").problems, [])
+        self.assertIn("signed quote", self.rows("- [x]", TODO)[0])
+
+    def test_your_own_heading_after_the_archive_block_does_not_repeat_the_day(self):
+        self.go()
+        self.go("m-001")
+        with open(self.vault / ARCHIVE, "a", encoding="utf-8") as f:
+            f.write("\n## My own notes\n")
+        self.go("m-001", "m-002")
+        self.assertEqual(self.text(ARCHIVE).count("## Archived on"), 1)
+
+    def test_your_own_heading_before_the_archive_block_does_not_hide_the_day(self):
+        self.go()
+        (self.vault / "Archive").mkdir()
+        (self.vault / ARCHIVE).write_text("## Archived on Monday, 2 March 2026\n", encoding="utf-8")
+        self.go("m-001")
+        inside = Vault(self.vault).block(ARCHIVE, "archive")
+        self.assertIn("## Archived on Monday, 2 March 2026\n- ", inside)
+
+    def test_an_archive_folder_in_lower_case_ranks_as_the_past(self):
+        (self.vault / "archive").mkdir(parents=True)
+        for rel in ("archive/2026-01.md", "zz.md"):
+            (self.vault / rel).write_text("- send the signed quote\n", encoding="utf-8")
+        self.assertEqual([hit.note for hit in answer.ask(Vault(self.vault), "signed quote")], ["zz.md"])
+
+
+class Guides(unittest.TestCase):
+    def test_the_guides_name_everything_the_tests_cover(self):
+        for name in ("AGENTS.md", "AI-README.md"):
+            self.assertIn("demo, route, sources and filing", (ROOT / name).read_text(encoding="utf-8"), name)
 
 
 class VaultArchive(FilingCase):

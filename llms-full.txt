@@ -68,7 +68,7 @@ Key modules and entry points in this repository:
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 </architecture_map>
 
 <inputs_and_configuration>
@@ -153,7 +153,7 @@ python3 -m unittest discover -s tests   # run every test
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources and filing, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 
 ## Invariants
 
@@ -359,7 +359,7 @@ flowchart LR
 | If the archive fails, the notes that would lose a row are not written | A list that is out of date for a day is better than a to-do that is gone |
 | A row is known by the ID at its end, in any month | The same row is never archived twice. A to-do is added again only if its tick has changed |
 | Rows are added before the closing marker, and nothing else in the archive is rewritten | What the person adds there stays |
-| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link becomes plain text |
+| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
 
 The sections below describe the older engine.
 
@@ -488,7 +488,7 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 
 ### Markers and the archive
 
-Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief` and `archive` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both.
+Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief` and `archive` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
 
 `Archive/YYYY-MM.md` gets the rows that leave `To-do.md` and the "Mail, meetings and chats" of a person, under the day they were archived. The month is the one of the run.
 
@@ -498,7 +498,9 @@ Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. 
 | `You owe`, `Waiting for others`, or names | The list it was in, or the people whose notes it was in |
 | `^t-…`, `^i-…` | The ID of a to-do or a message. A row whose ID is in any monthly note is not added again, unless its tick has changed |
 
-`Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are.
+`Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are. If `Archive` cannot be read, `To-do.md` stays as it is too, because a ticked to-do may come back from there.
+
+In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text.
 
 ### `.turiya-assistant/status.json`
 

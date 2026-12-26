@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from .text import clean
+from .text import clean, fold
 from .vault import ARCHIVE, Vault, VaultError
 
 WORD = re.compile(r"[^\W_]+")
@@ -62,7 +62,9 @@ def ask(vault: Vault, question: str, limit: int = 5) -> list[Hit]:
         score = sum(math.log(1 + len(rows) / seen_in[w]) * (1 if w in on_line else 0.6)
                     for w in wanted & (on_line | around))
         if wanted & on_line or (wanted and wanted <= around):
-            past = hit.note.startswith(f"{ARCHIVE}/")  # an archived row never comes before a current one that fits as well
+            folder, slash, _ = hit.note.partition("/")
+            # An archived row never comes before a current one that fits as well. The disk may spell it "archive".
+            past = bool(slash) and fold(folder) == fold(ARCHIVE)
             scored.append((-score * (0.6 if past else 1), past, hit.note, hit.line, hit))
     scored.sort(key=lambda s: s[:4])
     best: list[Hit] = []

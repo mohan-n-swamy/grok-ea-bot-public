@@ -165,7 +165,8 @@ def run(vault: Vault, sources: list[Source], setup: Setup, settings: Settings,
     def archive_first(notes: dict[str, dict[str, str]], archive: dict[str, str] | None) -> dict[str, dict[str, str]]:
         """Archives every row that these notes are about to lose, and returns the notes that may now be written.
 
-        If that fails, a note that would lose a row stays as it is. `archive` is None if it could not be read.
+        If that fails, a note that would lose a row stays as it is. `archive` is None if it could not be read. Then the
+        to-do list stays too: a task that comes back may be ticked only in the archive, and the list wins over it.
         """
         leavers = {}
         for rel in sorted(notes, key=lambda rel: rel != file.TODO):  # to-dos first, then what was said
@@ -179,14 +180,18 @@ def run(vault: Vault, sources: list[Source], setup: Setup, settings: Settings,
             rows = file.archive_rows(list(leavers.values()), archive)
             if not rows:
                 return notes
-            rel, head, text = file.archive_note(rows, archive, today)
+            rel = file.archive_path(today)
             try:
+                rel, head, text = file.archive_note(rows, vault.block(rel, "archive"), today)
                 result.changed += vault.add_to_archive(rel, head, text)
                 return notes
             except (VaultError, OSError) as err:
                 problem(rel, err)
         waiting = [rel for rel, rows in leavers.items() if rows]
         result.problems += [f"{rel}: left as it is, because its old rows could not be archived" for rel in waiting]
+        if archive is None and file.TODO not in waiting:
+            result.problems.append(f"{file.TODO}: left as it is, because the archive could not be read for your ticks")
+            waiting.append(file.TODO)
         return {rel: blocks for rel, blocks in notes.items() if rel not in waiting}
 
     try:

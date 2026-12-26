@@ -5,6 +5,7 @@ between our own markers ever change. In the archive, not even those: rows are on
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -23,10 +24,12 @@ ARCHIVE = "Archive"                # one note for each month, such as Archive/20
 MONTH = re.compile(r"\d{4}-\d{2}\.md")
 MAX_LINKS = 40  # as many as Linux follows
 MARKER = re.compile(rb"<!--\s*/?\s*x\s*:", re.I)  # any marker, also one that is not written quite right
-# [text](<target>), [text](target) and [[target|text]]. Text from outside is escaped, so it never looks like these.
-NOTE_LINK = re.compile(r"(?<!\\)\[((?:\\.|[^\[\]\\\n])*)\]\((?:<([^<>\n]*)>|([^()<>\s]*))\)"
-                       r"|(?<!\\)\[\[([^\[\]|\n]*)(?:\|([^\[\]\n]*))?\]\]")
-WEB = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
+# Links are [[target|text]] and [text](target). Text from outside is escaped, so it never looks like either.
+WIKI_LINK = re.compile(r"\[\[([^\[\]|\n]*(?:\|(?:(?!\[\[|\]\](?!\]))[^\n])*)?)\]\]")  # the words may hold [brackets]
+BLANK = re.compile(r"(?:\n(?:[ \t]*>)*|\s)*")
+SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:(?!\s)", re.I)  # not "Note: call Bob"
+OPEN_SCHEMES = ("http:", "https:", "mailto:")  # every other scheme can open something on this computer
+ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")  # a backslash before punctuation stands for the punctuation alone
 
 
 class VaultError(Exception):
@@ -35,6 +38,96 @@ class VaultError(Exception):
 
 class PrivateError(VaultError):
     pass
+
+
+def _space(text: str, i: int) -> int:
+    """Past the spaces and line ends from `i` on, and the ">" that starts the next line of a quote."""
+    return BLANK.match(text, i).end()
+
+
+def _closing(text: str, i: int, close: str, opening: str = "") -> int:
+    """Where `close` is, from `i` on. Escaped characters and nested pairs are passed over. -1 if it is not there."""
+    depth = 0
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == close:
+            if not depth:
+                return i
+            depth -= 1
+        elif text[i] == opening:
+            depth += 1
+        i += 1
+    return -1
+
+
+def _destination(text: str, i: int) -> tuple[str, int] | None:
+    """The target of the link whose "(" is at `i`, and where the link ends. None if no ")" closes it.
+
+    Read as CommonMark does: <target> or a bare one with pairs of parentheses, then perhaps a title. What is no
+    CommonMark link may still be one to a notes app, such as a path with spaces, so then all of it is the target.
+    """
+    j, target = _space(text, i + 1), None
+    if text.startswith("<", j):
+        end = _closing(text, j + 1, ">")
+        if end >= 0:
+            target, j = text[j + 1:end], end + 1
+    else:
+        end, depth = j, 0
+        while end < len(text) and not text[end].isspace():
+            if text[end] == "\\":
+                end += 1
+            elif text[end] == "(":
+                depth += 1
+            elif text[end] == ")":
+                if not depth:
+                    break
+                depth -= 1
+            end += 1
+        target, j = text[j:end], end
+    if target is not None:
+        k = _space(text, j)
+        if k > j and k < len(text) and text[k] in "\"'(":
+            end = _closing(text, k + 1, ")" if text[k] == "(" else text[k])
+            k = _space(text, end + 1) if end >= 0 else len(text)
+        if text.startswith(")", k):
+            return target, k + 1
+    stop = text.find("\n", i)  # only on this line: a ")" further down belongs to something else
+    end = _closing(text if stop < 0 else text[:stop], i + 1, ")", "(")
+    return None if end < 0 else (text[i + 1:end], end + 1)
+
+
+def _strip_links(text: str, safe) -> str:
+    """Every [text](target) whose target is not safe becomes its text. Links inside links are seen too."""
+    out, opened, i = [], [], 0  # `opened` holds where in `out` each "[" is that has no "]" yet
+    any_opened = False
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":  # an escaped character, also an escaped backslash
+            out.extend(text[i:i + 2])
+            i += 2
+            continue
+        if ch == "[":
+            opened.append(len(out))
+            any_opened = True
+        elif ch == "]":
+            start = opened.pop() if opened else None
+            # Also without a "[" to go with it: code spans can hide one from us and not from a notes app.
+            found = _destination(text, i + 1) if any_opened and text.startswith("(", i + 1) else None
+            if found and not safe(found[0]):
+                i = found[1]
+                if start is None:
+                    out.append("]")
+                    continue
+                words = out[start + 1:] or list("a note")
+                if start and out[start - 1] == "!" and out[max(start - 2, 0):start - 1] != ["\\"]:
+                    start -= 1  # an image or embed
+                out[start:] = words
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def private_names(names: tuple[str, ...]) -> frozenset[str]:
@@ -197,26 +290,53 @@ class Vault:
         span = self._span(rel, data, name)
         return data[slice(*span)].decode("utf-8", "surrogateescape") if span else ""
 
+    def _safe_target(self, rel: str, target: str, wiki: bool) -> bool:
+        """Does a link in `rel` to this target stay in the notes folder and out of private folders?
+
+        Apps differ in how they read a target, so every reading of it must be safe.
+        """
+        plain = ESCAPE.sub(r"\1", target)
+        try:
+            for read in {target, plain, html.unescape(target), html.unescape(plain)}:
+                read = read.strip()
+                scheme = SCHEME.match(read)
+                if scheme:
+                    if scheme[0].lower() not in OPEN_SCHEMES:
+                        return False
+                    continue
+                raw = read.split("#")[0].encode("utf-8", "surrogateescape")
+                # On bytes, because one letter can be several %xx.
+                raw = re.sub(rb"%([0-9a-fA-F]{2})", lambda code: bytes([int(code[1], 16)]), raw)
+                path = raw.decode("utf-8", "surrogateescape").strip()
+                for path in {path, path.replace("\\", "/")}:  # Windows, and apps made for it, take "\" for "/"
+                    if not path:  # a heading in this same note
+                        continue
+                    beside = os.path.join(os.path.dirname(rel), path)
+                    # As the disk reads it and as a notes app does. They differ if a folder on the way is a link.
+                    for way in {beside, os.path.normpath(beside), *([path] if wiki else ())}:
+                        there = self._follow(self.root / way)  # refuses a private folder, also one on the way
+                        if self.root not in there.parents and (there != self.root or way != "."):
+                            return False
+        except (VaultError, ValueError):  # ValueError: a zero byte
+            return False
+        return True
+
     def _safe_links(self, rel: str, body: str) -> str:
-        """A link into a private folder, or out of the notes folder, becomes plain text."""
-        def check(m):
-            wiki = m[4] is not None
-            target = m[4] if wiki else m[2] if m[2] is not None else m[3]
-            words = (m[5] if wiki else m[1]) or "a note"
-            if WEB.match(target):
-                return words if target.lower().startswith("file:") else m[0]
-            path = re.sub("%([0-9a-f]{2})", lambda code: chr(int(code[1], 16)), target.split("#")[0], flags=re.I)
-            beside = os.path.join(os.path.dirname(rel), path)
-            # As the disk reads it and as a notes app does. They differ if a folder on the way is a link.
-            ways = {beside, os.path.normpath(beside), *([path] if wiki else ())}
-            try:
-                for way in ways:
-                    if os.path.normpath(way) != ".":  # the note itself, or the notes folder
-                        self._path(way)
-            except (VaultError, ValueError):  # ValueError: a zero byte
-                return words
-            return m[0]
-        return NOTE_LINK.sub(check, body)
+        """A link into a private folder, or out of the notes folder, becomes plain text. So does a marker in a block."""
+        def wiki(m):
+            before = m.string[:m.start()]
+            if (len(before) - len(before.rstrip("\\"))) % 2:  # escaped, so it is no link
+                return m[0]
+            target, _, words = m[1].partition("|")
+            # In a table the "|" is written "\|".
+            return m[0] if self._safe_target(rel, target.rstrip("\\"), True) else words or "a note"
+
+        before = None
+        while before != body:  # what is left of one link can form another
+            before = body
+            body = _strip_links(WIKI_LINK.sub(wiki, body), lambda target: self._safe_target(rel, target, False))
+        # Last, because taking a link away can put a marker together.
+        return re.sub(r"<(?=!--\s*/?\s*x\s*:)", "&lt;", body, flags=re.I)
 
     def write_blocks(self, rel: str, blocks: dict[str, str]) -> bool:
         """Put each block between its markers. A block that is not in the note yet goes at the end."""

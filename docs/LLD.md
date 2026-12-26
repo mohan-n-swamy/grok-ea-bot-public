@@ -88,7 +88,7 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 
 ### Markers and the archive
 
-Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief` and `archive` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both.
+Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. The names are `day`, `calendar`, `mail`, `chat` and `folder` in the daily note, and `person`, `todo`, `brief` and `archive` in the others. A note without the markers gets the block at its end. A note is left alone, with a problem and exit code `1`, if a marker is missing, doubled, in the wrong order or misspelled, or if another `x:` marker is inside the block. To mend it, restore the two markers, or remove both. Marker text in a row that is written into a block is made harmless (`&lt;!-- x:…`).
 
 `Archive/YYYY-MM.md` gets the rows that leave `To-do.md` and the "Mail, meetings and chats" of a person, under the day they were archived. The month is the one of the run.
 
@@ -98,7 +98,9 @@ Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. 
 | `You owe`, `Waiting for others`, or names | The list it was in, or the people whose notes it was in |
 | `^t-…`, `^i-…` | The ID of a to-do or a message. A row whose ID is in any monthly note is not added again, unless its tick has changed |
 
-`Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are.
+`Archive` and its notes may not be links, and may not be private. Then nothing can be archived: every run exits with `1`, and the notes that would lose a row stay as they are. If `Archive` cannot be read, `To-do.md` stays as it is too, because a ticked to-do may come back from there.
+
+In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text.
 
 ### `.turiya-assistant/status.json`
 

@@ -39,7 +39,7 @@ flowchart LR
 | If the archive fails, the notes that would lose a row are not written | A list that is out of date for a day is better than a to-do that is gone |
 | A row is known by the ID at its end, in any month | The same row is never archived twice. A to-do is added again only if its tick has changed |
 | Rows are added before the closing marker, and nothing else in the archive is rewritten | What the person adds there stays |
-| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link becomes plain text |
+| Links are checked where notes are written | No output can link into a private folder or out of the notes folder. Such a link, and any scheme other than `http`, `https` or `mailto`, becomes plain text |
 
 The sections below describe the older engine.
 
