@@ -1,22 +1,28 @@
 # Executive Assistant - Turiya version
 
+[![Start](https://github.com/mohan-n-swamy/grok-ea-bot-public/actions/workflows/start.yml/badge.svg)](https://github.com/mohan-n-swamy/grok-ea-bot-public/actions/workflows/start.yml)
+
 It reads your mail, calendar and chats, writes what matters into your own notes, and any AI you use can answer from them.
 
 **Today you can try the demo, or set it up on your own notes, calendar and mail, read-only.** WhatsApp is possible too. It is off unless you choose it, because the way to read it is unofficial and [your account could be restricted](docs/WHATSAPP-SETUP.md). None of these connections has been tested against a live Google or WhatsApp account.
 
-## Try it
-
-You need Python 3.9 or newer, on Linux or macOS. There is no login, AI, network, Obsidian or Open Brain.
+## Quickstart
 
 ```bash
-git clone https://github.com/mohan-n-swamy/grok-ea-bot-public.git
-cd grok-ea-bot-public
-bin/turiya-assistant demo --out ./turiya-assistant-demo
-bin/turiya-assistant ask --vault ./turiya-assistant-demo "What do I owe Priya?"
-bin/turiya-assistant boot --vault ./turiya-assistant-demo
+git clone https://github.com/mohan-n-swamy/grok-ea-bot-public.git && cd grok-ea-bot-public && make start
 ```
 
-You get a folder of plain Markdown files:
+When it works, you see the generated demo vault (`./turiya-assistant-demo`), `ask` and `boot` output, the shadow action-broker JSON from `bin/ea-demo.py`, and `OK` after the Python unit test suite passes.
+
+Prerequisites: Python 3.9+, `make` (Linux or macOS; no login, AI key, or network required).
+
+Next:
+- Preview setup without writing files: `bin/turiya-assistant setup --dry-run`
+- Configure on your own notes, calendar, or mail: `bin/turiya-assistant setup`
+- Run the optional WhatsApp reader tests (Node 22.18+): `(cd readers/whatsapp && node --test)`
+- Delete `./turiya-assistant-demo` when you no longer need the sample vault.
+
+The demo creates these plain Markdown files in `./turiya-assistant-demo`:
 
 | Note | What is in it |
 |---|---|
@@ -24,8 +30,6 @@ You get a folder of plain Markdown files:
 | `People/Priya Shah.md` and others | What you owe each person, what they owe you, and what was said |
 | `To-do.md` | What you owe and what you are waiting for. Ticks are kept |
 | `Briefs/2026-03-02.md` | Today's meetings, what is due, and suggested actions |
-
-To remove it, delete the folder you gave to `--out`.
 
 ## Set it up
 
