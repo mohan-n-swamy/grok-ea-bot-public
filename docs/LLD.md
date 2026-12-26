@@ -44,7 +44,7 @@ This document defines the module responsibilities, environment contract, and ope
 | Command | Exit codes |
 |---|---|
 | `setup [--dry-run] [--yes] [--vault DIR] [--config FILE] [--private NAME]` | `0` set up, or a dry run, or you said no; `1` written, but a check found a problem or the timer did not start; `2` could not run, or was stopped. Nothing was written, unless the message says otherwise |
-| `doctor [--json] [--vault DIR] [--config FILE] [--private NAME]` | `0` no problems, also with warnings; `1` a problem |
+| `doctor [--json] [--vault DIR] [--config FILE] [--private NAME]` | `0` no problems, also with warnings; `1` a problem; `2` could not run |
 | `undo [--dry-run] [--yes] [--config FILE]` | `0` undone, or nothing left to undo, or a dry run, or you said no; `2` could not run, or was stopped |
 | `demo [--out DIR] [--samples DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written, or a step failed; `2` could not run |
 | `run [--sample] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | As for `demo` |
@@ -99,7 +99,7 @@ A `demo.json` of your own may leave out `me` and `now`. They then come from `own
 | `config.toml.setup.json` | What setup did: if it made the settings file, its old mode, and a SHA-256 of each file it wrote |
 | `config.toml.kept`, `.kept-2` and so on | From `undo`: settings that you edited after setup. Timer files are kept in the same way |
 
-All have mode `0600`. New folders have `0700`. A link is refused in any of these paths below the home folder, and elsewhere too unless the system made it. So is `..`, because after a link it leads somewhere else. The notes folder may not be a link, private, or the home folder itself; the folder above it must exist.
+The copy and the record have mode `0600`, and so has a settings file that setup makes. A `.kept` file is the edited file under a new name, so it keeps the mode it had. New folders have `0700`. A link is refused in any of these paths below the home folder, and elsewhere too unless the system made it. So is `..`, because after a link it leads somewhere else. The notes folder may not be a link, private, or the home folder itself; the folder above it must exist.
 
 Only the settings you chose are written. In TOML, comments and order stay, except inside a list of several lines that changes. A form that cannot be changed safely, such as `notes = {folder = "~/Notes"}`, is refused with the lines to change yourself. A settings file with a mistake is refused and stays as it is.
 
@@ -111,9 +111,9 @@ Only the settings you chose are written. In TOML, comments and order stay, excep
 | Switched off with | `systemctl --user disable --now`, `daemon-reload` | `launchctl bootout gui/UID/dev.turiya.assistant` |
 | Limits | Stops when you sign out, unless `loginctl enable-linger` is set | Not tried on a real Mac. macOS may refuse a background program access to Documents, Desktop or iCloud |
 
-The first run starts at once. A timer needs a source, and a secret in a file: it does not see environment variables. There is one timer for each user of the computer.
+If the timer files are right and the timer is off, `setup` shows that it will start it, and asks first. A dry run asks the scheduler only if the timer is on. The first run starts at once. A timer needs a source, and a secret in a file: it does not see environment variables. There is one timer for each user of the computer.
 
-`undo` switches the timer off, removes its files, and restores or removes the settings file. If the timer cannot be switched off, or the scheduler does not answer, it stops there and changes nothing. If the copy of your old settings is gone, the settings stay as they are now. Empty folders stay, and so does the notes folder.
+`undo` switches the timer off, removes its files, and restores or removes the settings file. If the timer cannot be switched off, or the scheduler does not answer, it stops there and changes nothing. For `launchctl`, only exit code `113` means "not loaded"; another error is no answer. It also stops if the settings, their copy, the record or a timer file changed while it was asking. If the copy of your old settings is gone, the settings stay as they are now. Empty folders stay, and so does the notes folder.
 
 `doctor --json` prints `version` (1), `ok`, and `checks`. Each check has `part`, `state` (`ok`, `warning` or `problem`), `text` and `fix`. A source that failed is a problem; one that has not loaded today, a missing source, and no run yet are warnings. A missing Open Brain is `ok`.
 

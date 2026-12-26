@@ -17,6 +17,7 @@ from time import sleep
 from xml.parsers.expat import ExpatError
 
 from . import own
+from .settings import HOUR
 from .vault import VaultError
 
 SYSTEMD, LAUNCHD = "systemd", "launchd"
@@ -40,6 +41,8 @@ COMMANDS = {  # {uid} and {plist} are filled in by _ask()
 
 def start_program(argv: tuple[str, ...]) -> int | None:
     """Its exit code, or None if it could not run. What it prints is not used."""
+    if not argv or argv[0] not in ("systemctl", "launchctl"):
+        raise ValueError(f"not a scheduler: {argv[:1]}")
     try:
         return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               timeout=WAIT, check=False).returncode
@@ -50,7 +53,7 @@ def start_program(argv: tuple[str, ...]) -> int | None:
 def _available(kind: str | None) -> bool:
     program = {SYSTEMD: "systemctl", LAUNCHD: "launchctl"}.get(kind)
     folders = [f for f in os.environ.get("PATH", "").split(os.pathsep) if f]
-    return bool(program) and any(os.access(Path(f) / program, os.X_OK) for f in folders) and (
+    return bool(program) and any(os.path.isfile(Path(f) / program) and os.access(Path(f) / program, os.X_OK) for f in folders) and (
         kind == LAUNCHD or os.path.isdir("/run/systemd/system"))
 
 
@@ -100,7 +103,14 @@ def _command(python: str, program: Path, settings: Path) -> list[str]:
     return words
 
 
+def _brief(brief: str) -> str:
+    if not HOUR.fullmatch(brief):
+        raise VaultError(f"The morning brief needs a time such as 07:00, and this is not one: {brief!r}")
+    return brief
+
+
 def systemd(python: str, program: Path, settings: Path, brief: str) -> dict[str, bytes]:
+    _brief(brief)
     first, *rest = _command(python, program, settings)
     if set(first) & set("\"'\\"):  # systemd itself refuses these, and only here
         raise VaultError(f"systemd cannot start a program with a quote or backslash in its path: {first}")
@@ -115,7 +125,7 @@ def systemd(python: str, program: Path, settings: Path, brief: str) -> dict[str,
 
 
 def launchd(python: str, program: Path, settings: Path, brief: str) -> dict[str, bytes]:
-    hour, minute = map(int, brief.split(":"))
+    hour, minute = map(int, _brief(brief).split(":"))
     data = {"Label": LABEL, "ProgramArguments": _command(python, program, settings), "RunAtLoad": True,
             "StartInterval": MINUTES * 60, "StartCalendarInterval": {"Hour": hour, "Minute": minute},
             "ProcessType": "Background", KEY: str(settings)}
@@ -141,7 +151,10 @@ def made_for(data: bytes) -> str | None:
             return None
     except (ValueError, AttributeError, ExpatError, RecursionError, TypeError, KeyError, IndexError):
         return None
-    return found if isinstance(found, str) else None
+    try:
+        return own.plain(found) if isinstance(found, str) else None
+    except VaultError:  # setup never writes such a path, so this is not our file
+        return None
 
 
 def installed(machine: Machine) -> dict[Path, bytes]:
@@ -166,7 +179,8 @@ def _ask(machine: Machine, name: str) -> int | None:
 def active(machine: Machine) -> bool | None:
     """Is the timer on? None if the scheduler cannot be asked."""
     code = _ask(machine, "active") if machine.available else None
-    if code is None or machine.kind == SYSTEMD and code not in (0, 3, 4):  # systemctl could not reach the user's systemd
+    # Any other code means that there was no answer. launchctl ends with 113 for a service that is not loaded.
+    if code not in ((0, 3, 4) if machine.kind == SYSTEMD else (0, 113)):
         return None
     return code == 0
 
@@ -193,8 +207,9 @@ def start(machine: Machine) -> bool:
 
 def stop(machine: Machine) -> None:
     """Switch the timer off. An error if it may still be on, so that no file goes while it runs."""
-    if machine.kind == LAUNCHD:
-        if active(machine) is False:  # not loaded, or nobody is signed in at the screen
+    code = None
+    if machine.kind == LAUNCHD and machine.available:
+        if active(machine) is False:  # not loaded
             return
         code = _ask(machine, "stop")
         for _ in range(25):  # it goes away a moment later
@@ -203,12 +218,12 @@ def stop(machine: Machine) -> None:
             sleep(0.2)
         if active(machine) is False:
             return
-    else:
+    elif machine.kind == SYSTEMD:
         link = machine.folder / "timers.target.wants" / f"{NAME}.timer"
         code = _ask(machine, "stop") if machine.available else None
         answered = code is not None or not machine.available
         # Without the link, and with nobody to ask, it was never switched on.
-        if code == 0 or answered and not os.path.islink(link) and not active(machine):
+        if code == 0 or answered and not os.path.islink(link) and (not machine.available or active(machine) is False):
             return
     raise VaultError("The background timer could not be switched off, so I left it and the settings as they are. "
                      "Try again after signing in to this computer in the usual way."

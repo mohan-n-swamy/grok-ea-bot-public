@@ -11,13 +11,13 @@ import os
 import pwd
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from . import doctor, door, edit, own, settings, sources, timers
 from .clock import system_zone
-from .settings import DEFAULT_PRIVATE, HOUR, Settings, SettingsError
+from .settings import HOUR, Settings, SettingsError
 from .text import clean, fold, safe_address
 from .timers import Machine
 from .vault import Vault, VaultError, private_names
@@ -81,15 +81,21 @@ def settings_path(given: Path | None, undo: bool = False) -> Path:
     return settings.find() or folder / settings.NAMES[settings.tomllib is None]
 
 
-def _obsidian(home: Path) -> list[str]:
-    """The folders in Obsidian's own list. No folder is searched."""
+def _obsidian(home: Path, private: tuple[str, ...]) -> list[str]:
+    """The folders in Obsidian's own list. No folder is searched, and a private one is not looked at."""
     found = []
     for place in OBSIDIAN:
         try:
-            listed = json.loads((home / place).read_bytes())["vaults"].values()
-            found += [one["path"] for one in listed if isinstance(one["path"], str) and os.path.isdir(one["path"])]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            there = own.read(home / place, home)  # bounded, and not through a link
+            listed = [one["path"] for one in json.loads(there[0])["vaults"].values()] if there else []
+        except (VaultError, OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
+        for path in listed:
+            try:
+                if isinstance(path, str) and os.path.isdir(Vault(Path(own.plain(path)), private).root):
+                    found.append(path)
+            except (VaultError, OSError, ValueError):
+                continue
     return list(dict.fromkeys(found))
 
 
@@ -98,7 +104,7 @@ def detect(path: Path, machine: Machine) -> Found:
     raw = settings.parse(old[0], path) if old else {}
     now = settings.build(raw, path)
     vaults = []
-    for name in _obsidian(machine.home):
+    for name in _obsidian(machine.home, now.private):
         try:
             vaults.append(_notes_folder(name, now.private, machine))
         except (VaultError, OSError):
@@ -173,7 +179,7 @@ def _notes_folder(answer: str, private: tuple[str, ...], machine: Machine) -> st
 
 
 def _names(answer: str) -> list[str]:
-    names = [own.plain(name).strip() for name in answer.split(",") if name.strip()] if answer != "none" else []
+    names = [own.plain(name).strip() for name in answer.split(",") if name.strip()] if fold(answer) != "none" else []
     private_names(tuple(names))
     return names
 
@@ -222,10 +228,14 @@ def _file(answer: str) -> str:
     return answer
 
 
-def _calendar(answer: str) -> str:
-    if answer == "online":
-        return answer
-    if not answer.lower().endswith(".ics") or not _full(answer).is_file():
+def _calendar(answer: str, private: tuple[str, ...]) -> str:
+    if fold(answer) == "online":
+        return "online"
+    there = False
+    if answer.lower().endswith(".ics"):
+        path = _full(answer)
+        there = Vault(path.parent, private, "calendar")._path(path.name).is_file()  # refuses a private folder first
+    if not there:
         raise VaultError("Give an .ics file that is there, or the word online.")
     return answer
 
@@ -268,15 +278,22 @@ def ask_all(term: Terminal, c: Choices, found: Found, machine: Machine) -> Choic
              "  WhatsApp is off. It comes in a later build.")
     c.sources = term.question("  Sources, with commas between them, or none", ", ".join(c.sources) or "none", _kinds)
     if "folder" in c.sources:
-        added = term.question("  Folder to read", c.folders[0] if c.folders else "", lambda a: _read_folder(a, private))
-        c.folders += [added] if added not in c.folders else []
+        hint = " (it takes the place of the one in brackets; none forgets them all)" if c.folders else ""
+        added = term.question(f"  Folder to read{hint}", c.folders[0] if c.folders else "", lambda a: _read_folder(a, private))
+        if added:
+            c.folders = [added, *(one for one in c.folders[1:] if one != added)]
+        else:
+            c.folders, c.sources = [], tuple(name for name in c.sources if name != "folder")
     if "calendar" in c.sources:
-        c.calendar = term.question("  The .ics file, or online for the private address", c.calendar or "online", _calendar)
+        c.calendar = term.question("  The .ics file, or online for the private address", c.calendar or "online",
+                                   lambda a: _calendar(a, private))
         if c.calendar == "online":
-            c.address_file = term.question("  File that holds the address. Not the address itself", c.address_file, _file)
+            c.address_file = term.question("  File that holds the address. Not the address itself",
+                                           c.address_file or f"{settings.FOLDER}/calendar-address", _file)
     if "mail" in c.sources:
         c.mail_user = term.question("  Mail address to sign in with", c.mail_user, _address)
-        c.password_file = term.question("  File that holds the app password. Not the password itself", c.password_file, _file)
+        c.password_file = term.question("  File that holds the app password. Not the password itself",
+                                        c.password_file or f"{settings.FOLDER}/mail-password", _file)
     if c.sources and not found.now.owner:
         c.owner = term.question("  Your name, to tell your messages from other people's", c.owner, _text)
     if ("mail" in c.sources or "calendar" in c.sources) and not c.email:
@@ -302,7 +319,7 @@ def ask_all(term: Terminal, c: Choices, found: Found, machine: Machine) -> Choic
         term.say("\n6 of 7. Which bot will you ask?")
         default = c.bot if c.bot != "none" else "none"
         c.bot = term.question(f"  {', '.join(BOTS)} or none", default, _one_of(*BOTS, "none"))
-        if c.bot != "none" and BOTS[c.bot][0] not in found.now.bots:
+        if c.bot != "none" and fold(BOTS[c.bot][0]) not in map(fold, found.now.bots):
             name, company = BOTS[c.bot]
             if not term.question(f"  What `boot` and `ask` print, with words from your mail and chats, then goes to {company}. "
                                  "Is that all right? y or n", "n", _yes):
@@ -329,6 +346,9 @@ def ask_all(term: Terminal, c: Choices, found: Found, machine: Machine) -> Choic
 
 
 def _read_folder(answer: str, private: tuple[str, ...]) -> str:
+    """The folder, or nothing for none."""
+    if fold(answer) == "none":
+        return ""
     if not answer or not Vault(_full(answer), private, "sources").root.is_dir():
         raise VaultError("Give a folder that is there.")
     return answer
@@ -367,7 +387,7 @@ def changes(c: Choices, found: Found) -> edit.Changes:
     new = [name for name in c.private if fold(name) not in have]
     if new:
         out["notes", "private"] = [*raw.get("notes", {}).get("private", []), *dict.fromkeys(new)]
-    if c.owner:
+    if c.owner and (c.sources or "name" in raw.get("owner", {})):  # not the account's name, unasked
         out["owner", "name"] = c.owner
         if c.email:
             out["owner", "email"] = c.email
@@ -376,7 +396,7 @@ def changes(c: Choices, found: Found) -> edit.Changes:
            *(name for name in KINDS if set_up[name] and name not in c.sources and name not in now.off)]
     if set(off) != set(now.off):
         out["sources", "off"] = off
-    if "folder" in c.sources:
+    if "folder" in c.sources or (not c.folders and raw.get("folder", {}).get("paths")):
         out["folder", "paths"] = c.folders
     if "calendar" in c.sources and c.calendar == "online":
         out.update({("calendar", "file"): None, ("calendar", "online"): True, ("calendar", "address_file"): c.address_file or None})
@@ -386,8 +406,14 @@ def changes(c: Choices, found: Found) -> edit.Changes:
             out["calendar", "online"] = None
     if "mail" in c.sources:
         out.update({("mail", "user"): c.mail_user, ("mail", "password_file"): c.password_file or None})
-    if c.bot != "none" and fold(BOTS[c.bot][0]) not in map(fold, now.bots):
-        out["bots", "names"] = [*now.bots, BOTS[c.bot][0]]
+    bots = list(now.bots)
+    if c.reader == "none":  # no AI may read, so none of the company bots stays named. Names of your own do
+        company = {fold(name) for name, _ in BOTS.values()}
+        bots = [name for name in bots if fold(name) not in company]
+    elif c.bot != "none" and fold(BOTS[c.bot][0]) not in map(fold, bots):
+        bots.append(BOTS[c.bot][0])
+    if bots != list(now.bots):
+        out["bots", "names"] = bots
     return edit.needed(raw, out)
 
 
@@ -400,6 +426,7 @@ class Plan:
     timer: dict[Path, bytes] | None     # the timer files as they will be, or None for no timer
     remove: dict[Path, bytes]           # timer files to take away
     python: str = ""
+    start: bool = False                 # the timer files stay as they are, and the timer is off
 
     def new_timer(self, found: Found) -> dict[Path, bytes]:
         return {path: data for path, data in (self.timer or {}).items() if found.timer.get(path) != data}
@@ -421,7 +448,7 @@ def make_plan(c: Choices, found: Found, machine: Machine) -> Plan:
     if not c.background:
         return Plan(None if notes.is_dir() else notes, data, _said(todo), chosen, None, mine)
     python = ((found.record or {}).get("timer") or {}).get("python", "")  # not another one each time, while it works
-    if not os.access(python, os.X_OK):
+    if not (os.path.isfile(python) and os.access(python, os.X_OK)):
         python = machine.python
     timer = timers.render(machine, found.path, chosen.brief, python)
     why_not = _no_timer(c, found, machine)
@@ -432,7 +459,9 @@ def make_plan(c: Choices, found: Found, machine: Machine) -> Plan:
     for path, there in mine.items():
         if there != timer[path] and not timers.as_left(path, there, found.record):
             raise VaultError(f"{path} was edited after setup, so I will not replace it. Run undo first: it keeps your copy.")
-    return Plan(None if notes.is_dir() else notes, data, _said(todo), chosen, timer, {}, python)
+    plan = Plan(None if notes.is_dir() else notes, data, _said(todo), chosen, timer, {}, python)
+    plan.start = not plan.new_timer(found) and timers.active(machine) is False
+    return plan
 
 
 def _said(todo: edit.Changes) -> list[str]:
@@ -457,7 +486,7 @@ def _leaving(files: dict[Path, bytes], record: dict | None) -> list[str]:
 
 
 def preview(term: Terminal, plan: Plan, found: Found, machine: Machine) -> bool:
-    """Shows every file that will change. False if there is none."""
+    """Shows every file that will change, and a timer that will start. False if there is nothing."""
     lines = []
     if plan.folder:
         lines.append(f"  make    {plan.folder} (an empty folder for your notes)")
@@ -470,6 +499,8 @@ def preview(term: Terminal, plan: Plan, found: Found, machine: Machine) -> bool:
         lines.append(f"  {'change' if path in found.timer else 'make  '}  {path}")
     if plan.new_timer(found):
         lines.append(f"            starts: {plan.python} {machine.program} run --settings {found.path}")
+    if plan.start:
+        lines.append("  start   the background timer (its files are there, and it is off)")
     lines += _leaving(plan.remove, found.record)
     if plan.data is not None or plan.new_timer(found) or plan.remove:
         lines.append(f"  {'change' if found.record else 'make  '}  {own.record_path(found.path)} (what setup did, for undo)")
@@ -535,8 +566,8 @@ def remove_timer(term: Terminal, plan: Plan, found: Found, machine: Machine) -> 
 
 
 def start_timer(term: Terminal, plan: Plan, found: Found, machine: Machine) -> bool:
-    """Start the timer if it is new, changed or off. False if that did not work."""
-    if plan.timer and (plan.new_timer(found) or timers.active(machine) is False):
+    """Start the timer if it is new, changed or off, as the preview said. False if that did not work."""
+    if plan.timer and (plan.new_timer(found) or plan.start):
         if not timers.start(machine):
             term.say(f"  The timer files are there, but the timer could not be switched on. To do it yourself:\n  {timers.by_hand(machine)}")
             return False
@@ -681,6 +712,10 @@ def undo(term: Terminal, given: Path | None, machine: Machine, yes: bool = False
     except (EOFError, KeyboardInterrupt):
         term.say(f"\n{STOPPED}")
         return 2
+    if (own.load_record(path, home), timers.ours(_timer_files(machine, record)[0], path), own.read(path, home),
+            own.read(own.backup_path(path), home)) != (record, mine, old, backup):
+        raise VaultError(f"{path}, its copy, its record or a timer file was changed by something else just now. "
+                         "Nothing was changed. Run undo again.")
 
     if mine:  # first, so that nothing runs with settings that are half gone
         for line in timers.take_away(machine, mine, record):

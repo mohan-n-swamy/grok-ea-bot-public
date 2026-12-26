@@ -1008,7 +1008,7 @@ class NoWayToSend(unittest.TestCase):
                     "_command", "_simple_command"}
     # Calls in allowed modules that would start a program or delete a note.
     BANNED_NAMES = {"system", "popen", "fork", "rmtree", "rmdir", "removedirs", "remove", "eval", "exec",
-                    "__import__", "import_module"}
+                    "__import__", "import_module", "getattr", "forkpty"}
 
     def hits(self, root):
         found = []
@@ -1085,9 +1085,43 @@ class NoWayToSend(unittest.TestCase):
                          [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else [])
                 allowed = self.ALLOWED | self.NETWORK.get(self.module(path), set()) | self.OTHER.get(self.module(path), set())
                 self.assertLessEqual({n.split(".")[0] for n in names}, allowed, path)
-                called = getattr(node.func, "attr", getattr(node.func, "id", "")) if isinstance(node, ast.Call) else ""
-                self.assertNotIn(called, self.BANNED_NAMES, path)
-                self.assertFalse(called.startswith(("spawn", "exec", "posix_spawn")), path)
+            source = path.read_text(encoding="utf-8")
+            self.assertEqual(self.banned(source), [], path)
+            self.assertEqual(self.borrows(source, self.module(path)), [], path)
+
+    def banned(self, source):
+        """Every banned name that is called, or imported from a module under any name."""
+        found = []
+        for node in ast.walk(ast.parse(source)):
+            names = [getattr(node.func, "attr", getattr(node.func, "id", ""))] if isinstance(node, ast.Call) else []
+            names += [a.name for a in node.names] if isinstance(node, ast.ImportFrom) else []
+            found += [n for n in names if n in self.BANNED_NAMES or n.startswith(("spawn", "exec", "posix_spawn"))]
+        return found
+
+    def borrows(self, source, module):
+        """Every use of the program starter other than as the Machine's default, and as _ask() calling it."""
+        tree, allowed, found = ast.parse(source), set(), []
+        for node in ast.walk(tree) if module == "timers.py" else ():
+            if (isinstance(node, ast.FunctionDef) and node.name == "_ask"
+                    or isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "runner"):
+                allowed.update(map(id, ast.walk(node)))
+        for node in ast.walk(tree):
+            names = [a.name for a in node.names] if isinstance(node, ast.ImportFrom) else [
+                getattr(node, "attr", getattr(node, "id", ""))] if isinstance(node, (ast.Name, ast.Attribute)) else []
+            found += [n for n in names if n in ("start_program", "runner") and id(node) not in allowed]
+        return found
+
+    def test_the_scans_catch_planted_ways_around(self):
+        for planted in ("from os import system as s\ns('x')", "from os import forkpty as f", "from shutil import rmtree as r",
+                        "from os import posix_spawn as p", "getattr(os, 'sys' + 'tem')('x')", "os.forkpty()"):
+            with self.subTest(planted=planted):
+                self.assertTrue(self.banned(planted))
+        for planted, module in (("from .timers import start_program as go", "guide.py"), ("timers.start_program(x)", "guide.py"),
+                                ("machine.runner(x)", "doctor.py"), ("def stop(m):\n m.runner(('sh',))", "timers.py"),
+                                ("def stop():\n start_program(('sh',))", "timers.py"),
+                                ("def _ask(m):\n pass\nrun = start_program", "timers.py")):
+            with self.subTest(planted=planted):
+                self.assertTrue(self.borrows(planted, module))
 
     def changes_mail(self, source):
         """Every way in this source to change a mailbox, or to mark a message as read."""

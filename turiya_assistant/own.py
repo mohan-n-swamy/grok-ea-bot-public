@@ -138,7 +138,7 @@ def load_record(settings: Path, home: Path) -> dict | None:
     try:
         record = json.loads(found[0])
         file, timer = record["settings"], record["timer"]
-        good = record["version"] == 1 and set(record) == {"version", "settings", "timer"}
+        good = type(record["version"]) is int and record["version"] == 1 and set(record) == {"version", "settings", "timer"}
         if file is not None:
             good = good and (type(file["created"]), type(file["edited"]), type(file["mode"]), type(file["written"])) == (
                 bool, bool, int, list) and 0 <= file["mode"] <= 0o777

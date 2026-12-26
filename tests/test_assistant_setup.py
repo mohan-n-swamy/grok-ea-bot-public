@@ -37,7 +37,7 @@ class Scheduler:
         if verb in self.broken:
             return 1
         if verb in ("is-active", "print"):
-            return 0 if self.on else 3
+            return 0 if self.on else 113 if verb == "print" else 3
         if verb in ("restart", "bootstrap"):
             self.on = True
         if verb in ("disable", "bootout"):
@@ -151,11 +151,19 @@ class DryRun(Case):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(len(self.scheduler.asked), asked)
 
-    def test_a_dry_run_with_a_timer_there_does_not_ask_the_scheduler(self):
+    def test_a_dry_run_with_a_timer_there_only_asks_if_it_is_on(self):
         self.background()
         asked = len(self.scheduler.asked)
-        self.setup_(dry_run=True)
-        self.assertEqual(len(self.scheduler.asked), asked)
+        self.assertNotIn("start   the background timer", self.setup_(dry_run=True))
+        self.assertTrue(all({"is-active", "print"} & set(argv) for argv in self.scheduler.asked[asked:]))
+
+    def test_a_stopped_timer_is_shown_and_not_started_by_a_dry_run(self):
+        self.background()
+        self.scheduler.on = False
+        before, asked = self.snapshot(), len(self.scheduler.asked)
+        self.assertIn("start   the background timer", self.setup_(dry_run=True))
+        self.assertEqual((self.snapshot(), self.scheduler.on), (before, False))
+        self.assertTrue(all({"is-active", "print"} & set(argv) for argv in self.scheduler.asked[asked:]))
 
 
 class DryRunOnMac(Mac, DryRun):
@@ -197,6 +205,62 @@ class Setup(Case):
         before = self.snapshot()
         self.setup_(["", "folder", "~/src", "", "", "06:30", "background"])
         self.assertEqual(self.snapshot(), before)
+
+    def test_a_stopped_timer_starts_only_after_a_yes(self):
+        self.background()
+        self.scheduler.on = False
+        before = self.snapshot()
+        same = ["", "", "", "", "", "", ""]
+        self.assertIn("start   the background timer", self.setup_([*same, "n"]))
+        self.assertIn("Write this?", self.asked[-1])
+        self.assertEqual((self.snapshot(), self.scheduler.on), (before, False))
+        self.setup_([*same, "y"])
+        self.assertEqual((self.snapshot(), self.scheduler.on), (before, True))
+
+    def test_the_account_name_is_not_written_unasked(self):
+        with mock.patch.object(guide, "_account_name", return_value="Sam Account"):
+            self.setup_()
+        self.assertIsNone(settings.load().owner)
+
+    def test_no_ai_takes_the_company_bots_out_and_keeps_your_own_names(self):
+        self.config({**SETTINGS, "bots": {"names": ["grok", "Mine", "Claude"]}})
+        self.setup_(["", "", "", "none", "", "y"])
+        self.assertEqual(settings.load().bots, ("Mine",))
+
+    def test_a_folder_to_read_can_be_replaced_or_forgotten(self):
+        for name in ("new", "kept"):
+            (self.home / name).mkdir()
+        self.config({**SETTINGS, "folder": {"paths": ["~/gone", "~/kept"]}})
+        self.setup_(["", "folder", "", "~/new", "", "", "", "", "y"])
+        self.assertIn("Give a folder that is there", self.out)
+        self.assertEqual(settings.load().folders, (self.home / "new", self.home / "kept"))
+        self.setup_(["", "folder", "NONE", "", "", "", "y"])
+        self.assertEqual((settings.load().folders, settings.load().off), ((), ("folder",)))
+
+    def test_enter_takes_the_usual_secret_file_when_a_variable_was_used(self):
+        raw = {**SETTINGS, "mail": {"user": "alex@acme.example"}, "calendar": {"online": True}}
+        os.environ.update(TURIYA_IMAP_PASSWORD=SECRET, TURIYA_CALENDAR_ADDRESS="https://calendar.example/x")
+        self.config(raw)
+        self.setup_(code=0)
+        self.assertNotIn("password_file", self.path.read_text(encoding="utf-8"))
+        self.setup_(["", "calendar, mail", "", "", "", "", "", "", "", "", "y"], code=1)
+        now = settings.load()
+        self.assertEqual((now.mail.password_file, now.calendar_address_file),
+                         (self.folder / "mail-password", self.folder / "calendar-address"))
+
+    def test_words_are_read_in_any_case(self):
+        self.config({**SETTINGS, "bots": {"names": ["grok"]}})
+        self.setup_(["", "calendar", "Online", "", "None", "company", "", "", "", "y"], code=1)
+        self.assertTrue(settings.load().calendar_online)
+        self.assertEqual((settings.load().bots, settings.load().private), (("grok",), ("private", "0.capture")))
+        self.assertFalse(any("goes to" in prompt for prompt in self.asked))
+
+    def test_a_calendar_in_a_private_folder_is_not_looked_at(self):
+        (self.home / "private").mkdir()
+        (self.home / "private" / "a.ics").write_text("BEGIN:VCALENDAR\n", encoding="utf-8")
+        with mock.patch.object(Path, "is_file", side_effect=AssertionError("looked at")):
+            with self.assertRaisesRegex(VaultError, "private folder"):
+                guide._calendar("~/private/a.ics", ("private",))
 
     def test_at_most_seven_questions(self):
         self.background()
@@ -355,7 +419,18 @@ class Setup(Case):
         self.assertEqual(settings.load().vault, vaults[0])
         for damaged in ("{", "[]", '{"vaults": [1]}', '{"vaults": {"a": 1}}'):
             listed.write_text(damaged, encoding="utf-8")
-            self.assertEqual(guide._obsidian(self.home), [])
+            self.assertEqual(guide._obsidian(self.home, ("private",)), [])
+        listed.write_text(json.dumps({"vaults": {"a": {"path": str(vaults[1])}, "b": {"path": "a\x00b"}}}), encoding="utf-8")
+        with mock.patch.object(os.path, "isdir", side_effect=AssertionError("looked at")):
+            self.assertEqual(guide._obsidian(self.home, ("private",)), [])
+        real = listed.with_name("real.json")
+        real.write_text(json.dumps({"vaults": {"a": {"path": str(vaults[0])}}}), encoding="utf-8")
+        listed.unlink()
+        listed.symlink_to(real)
+        self.assertEqual(guide._obsidian(self.home, ("private",)), [])
+        listed.unlink()
+        listed.write_bytes(real.read_bytes() + b" " * own.MAX_BYTES)
+        self.assertEqual(guide._obsidian(self.home, ("private",)), [])
 
     def test_a_path_with_two_dots_is_refused(self):
         for kw in ({"given": Path("~/sub/../x.json")}, {"vault": self.home / "sub" / ".." / "Notes"}):
@@ -660,6 +735,47 @@ class Timers(Case):
                 self.assertIsNone(timers.start_program(("systemctl", "--user", "daemon-reload")))
 
 
+class Schedulers(Case):
+    def test_an_answer_that_is_no_answer_is_not_off(self):
+        wants = self.machine.folder / "timers.target.wants"
+        self.assertFalse(wants.exists())
+        for kind, available, code in ((timers.SYSTEMD, True, 1), (timers.LAUNCHD, True, 1), (timers.LAUNCHD, True, 5),
+                                      (timers.LAUNCHD, False, 1)):
+            with self.subTest(kind=kind, available=available, code=code):
+                machine = replace(self.machine, kind=kind, available=available, runner=lambda argv: code)
+                self.assertIsNone(timers.active(machine))
+                with mock.patch.object(timers, "sleep"), self.assertRaisesRegex(VaultError, "could not be switched off"):
+                    timers.stop(machine)
+
+    def test_without_launchctl_nothing_is_asked(self):
+        asked = []
+        machine = replace(self.machine, kind=timers.LAUNCHD, available=False, runner=asked.append)
+        with self.assertRaisesRegex(VaultError, "could not be switched off"):
+            timers.stop(machine)
+        self.assertEqual(asked, [])
+
+    def test_launchctl_113_is_off(self):
+        machine = replace(self.machine, kind=timers.LAUNCHD, runner=lambda argv: 113)
+        self.assertIs(timers.active(machine), False)
+        timers.stop(machine)
+
+    def test_only_a_scheduler_is_started(self):
+        for argv in ((), ("sh", "-c", "true"), ("/bin/systemctl",)):
+            with self.subTest(argv=argv), self.assertRaisesRegex(ValueError, "not a scheduler"):
+                timers.start_program(argv)
+
+    def test_a_brief_that_is_no_time_makes_no_timer(self):
+        for make in (timers.systemd, timers.launchd):
+            for bad in ("7:00", "24:00", "07:00\nExecStart=/bin/x", ""):
+                with self.subTest(make=make.__name__, bad=bad), self.assertRaisesRegex(VaultError, "time such as"):
+                    make("/p", PROGRAM, self.path, bad)
+
+    def test_a_folder_is_not_a_scheduler_program(self):
+        (self.home / "bin" / "launchctl").mkdir(parents=True)
+        os.environ["PATH"] = str(self.home / "bin")
+        self.assertFalse(timers._available(timers.LAUNCHD))
+
+
 class HalfOurs(Case):
     def test_a_timer_of_somebody_else_stays_on_beside_our_service(self):
         self.background()
@@ -785,6 +901,30 @@ class Undo(Case):
         for answers, code in ((["n"], 0), ([""], 0), ([], 2)):
             self.undo(answers=answers, code=code)
             self.assertEqual(self.snapshot(), before)
+
+    def test_a_change_while_the_question_is_open_stops_undo(self):
+        for name in ("settings", "copy", "timer"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.folder, ignore_errors=True)
+                shutil.rmtree(self.machine.folder, ignore_errors=True)
+                self.background()
+                path = {"settings": self.path, "copy": own.backup_path(self.path), "timer": self.machine.files()[0]}[name]
+                after = []
+
+                def ask(prompt):
+                    path.write_bytes(path.read_bytes() + b"\n")
+                    after.append((self.snapshot(), len(self.scheduler.asked)))
+                    return "y"
+                with self.assertRaisesRegex(VaultError, "changed by something else"):
+                    guide.undo(guide.Terminal(ask, lambda text: None), None, self.machine)
+                self.assertEqual((self.snapshot(), len(self.scheduler.asked)), after[0])
+
+    def test_a_record_with_a_version_that_is_not_a_number_is_damaged(self):
+        for version in ("true", "1.0"):
+            self.folder.mkdir(parents=True, exist_ok=True)
+            own.record_path(self.path).write_text(f'{{"version": {version}, "settings": null, "timer": null}}', encoding="utf-8")
+            with self.assertRaisesRegex(VaultError, "damaged"):
+                own.load_record(self.path, self.home)
 
     def test_links_are_refused(self):
         self.background()
@@ -967,6 +1107,37 @@ class Doctor(Case):
         self.assertIn("settings that are gone", self.problems())
         first.write_text("[Unit]\n", encoding="utf-8")
         self.assertIn("setup did not make", self.warnings())
+
+    def test_a_timer_file_with_a_broken_path_is_no_crash(self):
+        self.healthy()
+        path = self.machine.files()[0]
+        path.parent.mkdir(parents=True)
+        for bad in ("/tmp/\\u0000x", "/tmp/\\ud800"):
+            path.write_text(timers.MARK + f'"{bad}"\n', encoding="utf-8")
+            self.assertIsNone(timers.made_for(path.read_bytes()))
+            found = self.look()
+            self.assertIn("setup did not make", " ".join(c.text for c in found))
+            json.loads(doctor.as_json(found).encode("utf-8"))
+
+    def test_a_settings_folder_that_is_a_link_is_no_problem_without_a_timer(self):
+        self.healthy()
+        real = self.home / "dotfiles"
+        self.folder.rename(real)
+        self.folder.symlink_to(real)
+        self.assertEqual(self.problems(), "")
+        self.assertIn("is a link", self.warnings())
+
+    def test_our_folder_as_a_link_is_not_looked_into(self):
+        self.healthy()
+        shutil.rmtree(self.notes / ".turiya-assistant")
+        (self.notes / ".turiya-assistant").symlink_to(self.src)
+        real = os.lstat
+
+        def lstat(path, *args, **kw):
+            self.assertNotIn(".turiya-assistant/", str(path))
+            return real(path, *args, **kw)
+        with mock.patch.object(os, "lstat", lstat):
+            self.assertIn(".turiya-assistant is a link", " ".join(c.text for c in doctor._own_notes(Vault(self.notes))))
 
     def test_a_variable_does_not_hide_a_bad_file(self):
         self.with_mail(calendar={"online": True, "address_file": "~/address"})

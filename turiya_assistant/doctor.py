@@ -116,6 +116,9 @@ def _own_notes(vault: Vault) -> Iterator[Check]:
             yield Check("notes", PROBLEM, f"{rel}: {_reason(err)}".replace(f"{rel}: {rel}:", f"{rel}:"), fix)
     if good:
         yield Check("notes", OK, f"Markers are whole, and there is no link in the way: {', '.join(good)}")
+    if os.path.islink(vault.root / OWN):  # first, so that nothing is looked at through it
+        yield Check("notes", PROBLEM, f"{OWN} is a link", "Put a real folder there")
+        return
     for rel in (STATE, STATUS):  # copies of mail and chats, and the health
         try:
             info = os.lstat(vault.root / rel)
@@ -125,8 +128,6 @@ def _own_notes(vault: Vault) -> Iterator[Check]:
             yield Check("notes", PROBLEM, f"{rel} is not a file", f"Move it away, and then: {RUN}")
         elif info.st_mode & 0o077:
             yield Check("notes", PROBLEM, f"{rel} can be opened by others", f"chmod 600 {own.shell_word(vault.root / rel)}")
-    if os.path.islink(vault.root / OWN):
-        yield Check("notes", PROBLEM, f"{OWN} is a link", "Put a real folder there")
 
 
 def _one_source(name: str, chosen: Settings) -> str:
@@ -222,14 +223,21 @@ def _timer(machine: Machine, chosen: Settings | None) -> tuple[list[Check], bool
     if machine.kind is None:
         return [check(OK, "Off. This system has no scheduler that setup knows")], False
     source = chosen and chosen.source
-    path, record = Path(source).absolute() if source else None, None
+    path, record, unseen = Path(source).absolute() if source else None, None, ""
     try:
-        record = own.load_record(path, machine.home) if path else None
+        if path:
+            own.no_links(own.record_path(path), machine.home)
+    except VaultError as err:  # a link or "..": it matters only if there is a timer
+        unseen = str(err)
+    try:
+        record = own.load_record(path, machine.home) if path and not unseen else None
     except (VaultError, OSError) as err:
         return [check(PROBLEM, _reason(err), "Put the real file there")], False
     made = record and record["timer"]
     try:
         files = timers.installed(machine)
+        if unseen:
+            return [check(PROBLEM if files else WARNING, unseen, "Put the real file there")], False
         if not files:
             return [check(PROBLEM, "The files of the timer are gone", SETUP) if made else
                     check(OK, "Off. It runs only when you ask")], False
@@ -252,7 +260,7 @@ def _timer(machine: Machine, chosen: Settings | None) -> tuple[list[Check], bool
         return [check(PROBLEM, "A part of the timer is missing", SETUP)], True
     if files != wanted:
         return [check(PROBLEM, "The timer does not fit the settings, or was edited, or this program has moved", SETUP)], True
-    if not os.access(python, os.X_OK):
+    if not (os.path.isfile(python) and os.access(python, os.X_OK)):
         return [check(PROBLEM, f"The timer uses a Python that is gone: {python}", SETUP)], True
     on = timers.active(machine)
     if on:

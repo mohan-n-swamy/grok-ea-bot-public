@@ -22,10 +22,10 @@ def _settings(args) -> Settings:
     """The settings file, with the flags on top. --private only ever adds, so a flag cannot open a private folder."""
     chosen = settings.load(args.config)
     chosen = replace(chosen, private=tuple(dict.fromkeys((*chosen.private, *args.private))))
-    if getattr(args, "timezone", None) is not None:
+    if vars(args).get("timezone") is not None:
         name, zone, found = settings.choose_zone(args.timezone)
         chosen = replace(chosen, zone_name=name, zone=zone, zone_found=found)
-    if getattr(args, "vault", None):
+    if vars(args).get("vault"):
         try:
             chosen = replace(chosen, vault=args.vault.expanduser())
         except RuntimeError as err:                                    # ~someone who has no home folder here
