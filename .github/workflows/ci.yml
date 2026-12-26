@@ -25,11 +25,9 @@ jobs:
 
   oldest-python:
     runs-on: ubuntu-latest
+    container: python:3.9-slim  # the runner image no longer offers 3.9
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"
       - run: python -m unittest tests.test_assistant_demo
-      - run: bin/turiya-assistant demo --out "$RUNNER_TEMP/notes"
-      - run: bin/turiya-assistant ask --vault "$RUNNER_TEMP/notes" "What do I owe Priya?"
+      - run: bin/turiya-assistant demo --out "/tmp/notes"
+      - run: bin/turiya-assistant ask --vault "/tmp/notes" "What do I owe Priya?"
