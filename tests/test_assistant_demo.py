@@ -716,7 +716,7 @@ class SettingsFile(Case):
         self.assertIn("There is no settings file", out)
         self.assertEqual(shown, {"Owner": "not set", "Notes folder": "not set", "Private folders": "private, 0.capture",
                                  "Time zone": "Europe/London (from this computer)", "Working hours": "09:00 to 18:00",
-                                 "Bots": "none", "Sources folder": "not set", "Notes to read": "not set",
+                                 "Morning brief": "not set", "Bots": "none", "Sources folder": "not set", "Notes to read": "not set",
                                  "Calendar": "not set", "Mail": "not set", "Source limits": "15 seconds, 7 days",
                                  "Switched off": "none",
                                  "Open Brain": "off"})
@@ -726,13 +726,14 @@ class SettingsFile(Case):
         example = ROOT / "config.example.toml"
         same = {"owner": {"name": "Alex Doe", "email": "alex@acme.example"},
                 "notes": {"folder": "~/Notes", "private": ["Family"], "include_default_private": True},
-                "time": {"zone": "auto", "work_start": "09:00", "work_end": "18:00"}, "bots": {"names": ["Assistant"]},
+                "time": {"zone": "auto", "work_start": "09:00", "work_end": "18:00", "brief": "07:00"},
+                "bots": {"names": ["Assistant"]},
                 "sources": {"off": [], "timeout": 15, "days": 7}, "open_brain": {"enabled": False}}
         shown, _ = self.shown("--config", self.config(same))
         self.assertEqual(shown, {"Owner": "Alex Doe <alex@acme.example>", "Notes folder": str(self.home / "Notes"),
                                  "Private folders": "private, 0.capture, Family",
                                  "Time zone": "Etc/UTC (from this computer)",
-                                 "Working hours": "09:00 to 18:00", "Bots": "Assistant",
+                                 "Working hours": "09:00 to 18:00", "Morning brief": "07:00", "Bots": "Assistant",
                                  "Sources folder": "not set", "Notes to read": "not set", "Calendar": "not set",
                                  "Mail": "not set", "Source limits": "15 seconds, 7 days", "Switched off": "none",
                                  "Open Brain": "off"})
@@ -998,6 +999,9 @@ class NoWayToSend(unittest.TestCase):
     # Only these two may use the network, and only to read.
     NETWORK = {"sources/web.py": {"http", "ipaddress", "socket", "ssl", "urllib"},
                "sources/imap.py": {"email", "imaplib", "socket", "ssl"}}
+    # Only this one may start a program, and `setup` looks up the name of the account.
+    OTHER = {"timers.py": {"plistlib", "subprocess", "xml"}, "guide.py": {"pwd"}}
+    PROGRAMS = {"systemctl", "launchctl"}
     # What could change a mailbox, or reach a command that could.
     CHANGES_MAIL = {"store", "append", "expunge", "delete", "copy", "move", "create", "rename", "close", "subscribe",
                     "unsubscribe", "setacl", "deleteacl", "setannotation", "setquota", "xatom", "send", "getattr",
@@ -1023,6 +1027,55 @@ class NoWayToSend(unittest.TestCase):
             (Path(tmp) / "sync.js").write_text("await sock.send" + "Message(jid, { text })\n")
             self.assertEqual(len(self.hits(tmp)), 1)
 
+    @staticmethod
+    def module(path):
+        return path.relative_to(ROOT / path.relative_to(ROOT).parts[0]).as_posix()
+
+    def starts(self, source):
+        """Every way in this source to start a program other than subprocess.run(argv, ...) in start_program()."""
+        tree, found = ast.parse(source), []
+        home = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "start_program"), None)
+        inside = set(map(id, ast.walk(home))) if home else set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+                found.append("from subprocess import")
+            if isinstance(node, ast.Import) and any(a.name == "subprocess" and a.asname for a in node.names):
+                found.append("subprocess under another name")
+            if isinstance(node, ast.Name) and node.id == "subprocess" and id(node) not in inside:
+                found.append("subprocess outside start_program")
+            if isinstance(node, ast.Attribute) and getattr(node.value, "id", "") == "subprocess" and node.attr not in (
+                    "run", "DEVNULL", "TimeoutExpired"):
+                found.append(f"subprocess.{node.attr}")
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "run":
+                if [getattr(a, "id", "") for a in node.args] != ["argv"]:
+                    found.append("run with something else")
+                found += [f"run with {k.arg}" for k in node.keywords
+                          if k.arg not in ("stdin", "stdout", "stderr", "timeout", "check")]
+        return found
+
+    def test_only_the_two_schedulers_can_be_started(self):
+        path = ROOT / "turiya_assistant" / "timers.py"
+        self.assertEqual(self.starts(path.read_text(encoding="utf-8")), [])
+        sys.path.insert(0, str(ROOT))
+        self.addCleanup(sys.path.remove, str(ROOT))
+        from turiya_assistant import timers
+        commands = [argv for one in timers.COMMANDS.values() for argv in one.values()]
+        self.assertEqual({argv[0] for argv in commands}, self.PROGRAMS)
+        self.assertEqual({word for argv in commands for word in argv if "{" in word},
+                         {"gui/{uid}", "gui/{uid}/dev.turiya.assistant", "{plist}"})
+        for argv in commands:
+            self.assertIsInstance(argv, tuple)
+            self.assertNotIn("{", argv[0] + argv[1])
+
+    def test_the_program_scan_catches_what_it_should(self):
+        for planted in ("import subprocess\nsubprocess.run(argv)", "from subprocess import run", "import subprocess as s",
+                        "def start_program(argv):\n subprocess.Popen(argv)", "def start_program(argv):\n subprocess.run('ls')",
+                        "def start_program(argv):\n subprocess.run(argv, shell=True)",
+                        "def start_program(argv):\n subprocess.run(argv, executable=x)",
+                        "def start_program(argv):\n subprocess.run(argv, **more)"):
+            with self.subTest(planted=planted):
+                self.assertTrue(self.starts(planted))
+
     def test_the_assistant_imports_nothing_that_can_reach_out(self):
         files = [COMMAND, *(ROOT / "turiya_assistant").rglob("*.py")]
         self.assertGreater(len(files), 5)
@@ -1030,7 +1083,7 @@ class NoWayToSend(unittest.TestCase):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 names = ([a.name for a in node.names] if isinstance(node, ast.Import) else
                          [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else [])
-                allowed = self.ALLOWED | self.NETWORK.get(path.relative_to(ROOT / path.relative_to(ROOT).parts[0]).as_posix(), set())
+                allowed = self.ALLOWED | self.NETWORK.get(self.module(path), set()) | self.OTHER.get(self.module(path), set())
                 self.assertLessEqual({n.split(".")[0] for n in names}, allowed, path)
                 called = getattr(node.func, "attr", getattr(node.func, "id", "")) if isinstance(node, ast.Call) else ""
                 self.assertNotIn(called, self.BANNED_NAMES, path)

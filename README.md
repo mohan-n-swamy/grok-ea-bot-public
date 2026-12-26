@@ -2,7 +2,7 @@
 
 It reads your mail, calendar and chats, writes what matters into your own notes, and any AI you use can answer from them.
 
-**Today you can try the demo, or run it on your own notes, calendar and mail, read-only.** The mail and calendar connections have not been tested against a live Google account. It cannot connect to a chat account yet.
+**Today you can try the demo, or set it up on your own notes, calendar and mail, read-only.** The mail and calendar connections have not been tested against a live Google account. It cannot connect to a chat account yet.
 
 ## Try it
 
@@ -27,6 +27,34 @@ You get a folder of plain Markdown files:
 
 To remove it, delete the folder you gave to `--out`.
 
+## Set it up
+
+```bash
+bin/turiya-assistant setup --dry-run   # show what it would do, and write nothing
+bin/turiya-assistant setup
+```
+
+It takes six steps:
+
+1. **Detect** your Python, time zone, settings, Obsidian folders and scheduler. For Obsidian it reads Obsidian's own list and searches no folder.
+2. **Ask** at most seven questions: notes folder, sources, private folders, which AI may read your mail, time of the morning brief, which bot, and background or manual. Each has a recommended answer. Some choices need a detail, such as which file.
+3. **Preview** every file it will make or change.
+4. **Write** after a yes. An existing settings file is copied first and then changed only where needed.
+5. **Test** with `doctor`, without the network.
+6. **Finish** with what was set, how to change it and how to undo it.
+
+Run it again at any time: the same answers change nothing. `--yes` asks nothing and takes what is set already, or else the recommended answers. It never asks for a password or a private address, only for the file that holds it.
+
+**The background timer is off unless you choose it.** It starts `turiya-assistant run` every 15 minutes while you are signed in, and at the time of your morning brief, without asking. That reads your sources, and mail and an online calendar use the network. It writes only between its own markers in your notes folder, and sends nothing. It is a systemd user timer on Linux and a launchd agent on macOS. **The macOS one has not been tried on a real Mac yet.**
+
+```bash
+bin/turiya-assistant doctor          # check everything, and say how to mend it. Changes nothing
+bin/turiya-assistant undo --dry-run  # show what would be taken back
+bin/turiya-assistant undo            # remove the timer and restore your old settings. Keeps your notes
+```
+
+`undo` never opens your notes folder. If you edited the settings or the timer after setup, your version is kept beside it as `NAME.kept`.
+
 ## Run it on your own sources
 
 `turiya-assistant run` takes the same five steps as the demo, on your sources and into your notes folder. Choose one or more:
@@ -41,7 +69,7 @@ To remove it, delete the folder you gave to `--out`.
 
 **A repeating meeting shows only on its first date.** Later dates are not worked out yet.
 
-Set `owner.name`, `owner.email` and `notes.folder` in the [settings](#settings) too. The notes folder must exist already. Then:
+`setup` sets the first four for you. By hand, set `owner.name`, `owner.email` and `notes.folder` in the [settings](#settings) too. The notes folder must exist already. Then:
 
 ```bash
 bin/turiya-assistant run      # run the five steps and show how each one went
@@ -86,7 +114,7 @@ Copy the instructions for your AI: [Grok](docs/bots/grok.md), [Claude](docs/bots
 
 ## Settings
 
-The demo needs no settings. To keep your own, copy the sample file and edit it:
+The demo needs no settings. `setup` makes the file for you. To write it by hand, copy the sample file and edit it:
 
 ```bash
 mkdir -p ~/.config/turiya-assistant
@@ -102,6 +130,7 @@ bin/turiya-assistant settings   # show what is in use
 | `notes.include_default_private` | `true` | `false` drops `private` and `0.capture`, so only your list is private |
 | `time.zone` | `auto`, the zone of this computer | `run`, `boot`, `capture`, and `demo` when your own samples do not fix the time |
 | `time.work_start`, `time.work_end` | `09:00`, `18:00` | `run` and `demo` mark meetings outside these hours |
+| `time.brief` | not set | `setup`: a background run also starts at this time. Run `setup` again after you change it |
 | `bots.names` | none | `run` names them when it says that the notes are ready |
 | `sources.folder` | not set | `run` |
 | `sources.off` | none | `run` and `demo` skip these: `calendar`, `mail`, `chat` or `folder` |
@@ -116,7 +145,7 @@ Flags win over the file. `--private` only adds to the list, and listing your own
 
 ## What is not built yet
 
-Google sign-in (OAuth), the later dates of repeating meetings, a setup guide, a background timer, `doctor` and `undo`. WhatsApp comes last, read-only and off until you choose it. The [product requirements](docs/PRD.md) list the status of each part.
+Google sign-in (OAuth), and the later dates of repeating meetings. WhatsApp comes last, read-only and off until you choose it. The [product requirements](docs/PRD.md) list the status of each part.
 
 ## Run the tests
 

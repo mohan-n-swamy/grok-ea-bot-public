@@ -2,7 +2,7 @@
 
 For Gemini CLI, which can run commands on your computer.
 
-Before you start: set `notes.folder` in the [settings](../../README.md#settings), run `turiya-assistant run` once, and put the `bin` folder of this repo on your `PATH`. To check, run `turiya-assistant boot` yourself in a new terminal.
+Before you start: go through the [guided setup](../../README.md#set-it-up), or set `notes.folder` in the [settings](../../README.md#settings). Then run `turiya-assistant run` once, and put the `bin` folder of this repo on your `PATH`. To check, run `turiya-assistant boot` yourself in a new terminal.
 
 ## Where to put it
 

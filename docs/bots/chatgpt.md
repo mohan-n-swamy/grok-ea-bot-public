@@ -2,7 +2,7 @@
 
 **ChatGPT in a browser or on a phone cannot run commands on your computer.** You run them and paste what they print. Codex, OpenAI's agent for the terminal, can run them itself.
 
-Before you start: set `notes.folder` in the [settings](../../README.md#settings), run `turiya-assistant run` once, and put the `bin` folder of this repo on your `PATH`. To check, run `turiya-assistant boot` yourself in a new terminal.
+Before you start: go through the [guided setup](../../README.md#set-it-up), or set `notes.folder` in the [settings](../../README.md#settings). Then run `turiya-assistant run` once, and put the `bin` folder of this repo on your `PATH`. To check, run `turiya-assistant boot` yourself in a new terminal.
 
 ## Where to put it
 

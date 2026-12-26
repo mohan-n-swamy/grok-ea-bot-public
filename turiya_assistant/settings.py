@@ -25,12 +25,13 @@ except ImportError:  # Python 3.9 and 3.10
 FOLDER = "~/.config/turiya-assistant"
 NAMES = ("config.toml", "config.json")
 KNOWN = {"owner": {"name", "email"}, "notes": {"folder", "private", "include_default_private"},
-         "time": {"zone", "work_start", "work_end"}, "bots": {"names"}, "sources": {"folder", "off", "timeout", "days"},
+         "time": {"zone", "work_start", "work_end", "brief"}, "bots": {"names"}, "sources": {"folder", "off", "timeout", "days"},
          "folder": {"paths"}, "calendar": {"file", "online", "address_file"},
          "mail": {"user", "server", "port", "folder", "password_file"},
          "open_brain": {"enabled"}}
 SERVER = re.compile(r"[A-Za-z0-9.-]+")
 PRINTABLE = re.compile(r"[ -~]+")
+BRIEF = "07:00"  # when the timer makes sure of a morning brief, if time.brief is not set
 HOUR = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 
 
@@ -70,6 +71,7 @@ class Settings:
     calendar_address_file: Path | None = None
     mail: Mailbox | None = None
     open_brain: bool = False
+    brief: str = ""                 # when the morning brief is wanted. `setup` puts it into the background timer
 
 
 def _there(path: Path) -> bool:
@@ -102,14 +104,13 @@ def find() -> Path | None:
     return found[0] if found else None
 
 
-def _parse(path: Path) -> dict:
+def parse(data: bytes, path: Path) -> dict:
+    """What the file says. The end of its name tells if it is JSON or TOML."""
     is_json = path.suffix.lower() == ".json"
     if not is_json and tomllib is None:
         raise SettingsError(f"{path}: TOML needs Python 3.11 or newer. Write the same settings as JSON in config.json.")
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as err:
-        raise SettingsError(f"{path}: {err.strerror}") from None
+        text = data.decode("utf-8")
     except ValueError:
         raise SettingsError(f"{path}: this is not UTF-8 text") from None
     try:
@@ -132,6 +133,7 @@ def choose_zone(name: str) -> tuple[str, tzinfo, bool]:
 
 
 def _build(raw: dict, source: Path | None) -> Settings:
+    """The settings, checked."""
     for table, values in raw.items():
         if table not in KNOWN:
             raise SettingsError(f"there is no setting called {table}")
@@ -192,6 +194,9 @@ def _build(raw: dict, source: Path | None) -> Settings:
     start, end = text("time", "work_start", "09:00"), text("time", "work_end", "18:00")
     if not HOUR.fullmatch(start) or not HOUR.fullmatch(end) or start == end:
         raise SettingsError("time.work_start and time.work_end must be two different times such as 09:00 and 18:00")
+    brief = text("time", "brief")
+    if brief and not HOUR.fullmatch(brief):
+        raise SettingsError("time.brief must be a time such as 07:00")
     zone_name, zone, zone_found = choose_zone(text("time", "zone", "auto"))
 
     off = names("sources", "off", ())
@@ -224,7 +229,14 @@ def _build(raw: dict, source: Path | None) -> Settings:
                     number("sources", "timeout", TIMEOUT, 600), number("sources", "days", 7, 90),
                     tuple(full_path(value, "folder.paths") for value in names("folder", "paths", ())),
                     calendar_file, online, address_file, mail,
-                    switch("open_brain", "enabled", False))
+                    switch("open_brain", "enabled", False), brief)
+
+
+def build(raw: dict, path: Path) -> Settings:
+    try:
+        return _build(raw, path)
+    except (SettingsError, VaultError) as err:
+        raise SettingsError(f"{path}: {err}") from None
 
 
 def load(path: Path | None = None) -> Settings:
@@ -235,8 +247,8 @@ def load(path: Path | None = None) -> Settings:
         raise SettingsError(f"{path}: {err}") from None
     if path is None:
         return _build({}, None)
-    raw = _parse(path)
     try:
-        return _build(raw, path)
-    except (SettingsError, VaultError) as err:
-        raise SettingsError(f"{path}: {err}") from None
+        data = path.read_bytes()
+    except OSError as err:
+        raise SettingsError(f"{path}: {err.strerror}") from None
+    return build(parse(data, path), path)

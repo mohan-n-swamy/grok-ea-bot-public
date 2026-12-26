@@ -30,10 +30,17 @@ def _secret(variable: str, file: Path | None, private: tuple[str, ...], what: st
     return value
 
 
+def calendar_address(settings: Settings) -> str:
+    return _secret(ADDRESS_VARIABLE, settings.calendar_address_file, settings.private, "calendar address")
+
+
+def mail_password(settings: Settings) -> str:
+    return _secret(PASSWORD_VARIABLE, settings.mail.password_file, settings.private, "mail password")
+
+
 def _calendar(settings: Settings) -> bytes:
     if settings.calendar_online:
-        return web.fetch(_secret(ADDRESS_VARIABLE, settings.calendar_address_file, settings.private, "calendar address"),
-                         ics.MAX_BYTES, settings.timeout)
+        return web.fetch(calendar_address(settings), ics.MAX_BYTES, settings.timeout)
     path = settings.calendar_file
     return Vault(path.parent, settings.private, "calendar").load(path.name, ics.MAX_BYTES + 1)
 
@@ -50,8 +57,7 @@ def build(settings: Settings, inbox: Vault | None, now: datetime) -> list[Source
         found["calendar"] = lambda: ics.records(_calendar(settings), settings.zone, settings.owner, now, settings.days)
     if settings.mail:
         found["mail"] = lambda: imap.records(
-            settings.mail, _secret(PASSWORD_VARIABLE, settings.mail.password_file, settings.private, "mail password"),
-            settings.zone, now, settings.days, settings.timeout)
+            settings.mail, mail_password(settings), settings.zone, now, settings.days, settings.timeout)
     names = ["calendar", "mail", "chat"]
     if settings.folders:
         found[FOLDER] = lambda: folder.records(settings.folders, settings.private, settings.zone, settings.owner, now,

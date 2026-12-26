@@ -6,7 +6,7 @@ This document defines the module responsibilities, environment contract, and ope
 
 | Path | Responsibility |
 |---|---|
-| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo`, `run`, `status`, `boot`, `ask`, `capture` and `settings` commands |
+| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `setup`, `doctor`, `undo`, `demo`, `run`, `status`, `boot`, `ask`, `capture` and `settings` commands |
 | `turiya_assistant/settings.py`, `config.example.toml` | The settings file: read, checked, and refused if anything in it is wrong |
 | `turiya_assistant/clock.py` | Finds the time zone of this computer. `twin/` uses it too |
 | `turiya_assistant/route.py` | Runs the five steps for `demo` and `run`, and records their health |
@@ -21,6 +21,11 @@ This document defines the module responsibilities, environment contract, and ope
 | `turiya_assistant/file.py`, `text.py` | File: the four outputs, what goes to the archive, and the escaping of incoming text |
 | `turiya_assistant/answer.py` | Answer: word matching over the notes |
 | `turiya_assistant/door.py` | The door for bots: `boot` and `capture`. No network, and no file is opened except through `vault.py` |
+| `turiya_assistant/guide.py` | `setup` and `undo`: the questions, the preview, the writing and the way back |
+| `turiya_assistant/edit.py` | Changes some settings in the text of a TOML or JSON file |
+| `turiya_assistant/own.py` | Our files outside the notes: never through a link, mode `0600`, replaced in one step. Also the record of setup |
+| `turiya_assistant/timers.py` | The systemd and launchd files, and the only place that starts a program |
+| `turiya_assistant/doctor.py` | The checks. Changes nothing |
 | `docs/bots/` | What to paste into each AI |
 | `turiya_assistant/act.py` | Act: proposals only |
 | `turiya_assistant/vault.py` | The only module that opens notes: private folders, links, markers, archive, state and status |
@@ -32,12 +37,15 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | Tests covering the assistant demo, route, sources, filing and door, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo, route, sources, filing and door, setup and undo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
 
 ### `turiya-assistant` commands
 
 | Command | Exit codes |
 |---|---|
+| `setup [--dry-run] [--yes] [--vault DIR] [--config FILE] [--private NAME]` | `0` set up, or a dry run, or you said no; `1` written, but a check found a problem or the timer did not start; `2` could not run, or was stopped. Nothing was written, unless the message says otherwise |
+| `doctor [--json] [--vault DIR] [--config FILE] [--private NAME]` | `0` no problems, also with warnings; `1` a problem |
+| `undo [--dry-run] [--yes] [--config FILE]` | `0` undone, or nothing left to undo, or a dry run, or you said no; `2` could not run, or was stopped |
 | `demo [--out DIR] [--samples DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written, or a step failed; `2` could not run |
 | `run [--sample] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | As for `demo` |
 | `status [--vault DIR] [--config FILE] [--private NAME]` | `0` the last run finished, also when a source failed; `1` a step failed, or there was no run yet; `2` could not run |
@@ -46,7 +54,9 @@ This document defines the module responsibilities, environment contract, and ope
 | `capture [--person NAME] [--tag WORD] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME] [TEXT or -]` | `0` saved, or saved before on the same day; `2` nothing was saved |
 | `settings [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` shown; `2` a setting is wrong |
 
-The environment variables it uses are the standard `HOME` and `TZ`, and the secrets `TURIYA_IMAP_PASSWORD` and `TURIYA_CALENDAR_ADDRESS`, only when mail or the online calendar is on. Python's own TLS settings, such as `SSL_CERT_FILE`, apply too. The table in section 2 is for the older engine.
+`--settings FILE` is another name for `--config FILE`. Without a terminal, `setup` and `undo` need `--yes`.
+
+The environment variables it uses are the standard `HOME` and `TZ`, `PATH` to find `systemctl` or `launchctl`, and the secrets `TURIYA_IMAP_PASSWORD` and `TURIYA_CALENDAR_ADDRESS`, only when mail or the online calendar is on. Python's own TLS settings, such as `SSL_CERT_FILE`, apply too. The table in section 2 is for the older engine.
 
 ### `turiya-assistant` settings
 
@@ -60,6 +70,7 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | `notes.include_default_private` | `true` | `false` drops the two built-in names, so only `notes.private` and `--private` apply |
 | `time.zone` | `"auto"` | `auto` uses `TZ`, then `/etc/localtime`. `--timezone` wins |
 | `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Meetings outside them are marked in the daily note and the brief |
+| `time.brief` | not set | A time such as `07:00`. `setup` puts it into the timer, in the time of this computer. After a change, run `setup` again |
 | `bots.names` | `[]` | Shown at the end of `run` |
 | `sources.folder` | not set | A full path, or one that starts with `~/`. May hold `calendar.json`, `mail.json` and `chat.json` for `run`, which needs the folder to exist. A real calendar or mailbox replaces its file |
 | `sources.off` | `[]` | `calendar`, `mail`, `chat` or `folder`. Drops the stored copies of its messages, so its to-dos leave the list for the archive |
@@ -77,6 +88,34 @@ Mail and the calendar need `owner.email`. A secret file must be your own, with m
 An unknown or wrong setting stops the command with exit code `2` before any note is opened. `demo` and `run --sample` never write to `notes.folder` unless you name that folder yourself: sample data does not belong in real notes.
 
 A `demo.json` of your own may leave out `me` and `now`. They then come from `owner` and from the clock in `time.zone`.
+
+### `setup`, the timer, `doctor` and `undo`
+
+`setup` works on `--config FILE`, or on the file in its usual place. If there is none it makes `config.toml`, or `config.json` on Python 3.9 and 3.10. These files stand next to it:
+
+| File | What is in it |
+|---|---|
+| `config.toml.before-setup` | Your settings as they were before the first setup, byte for byte. Only if there were any |
+| `config.toml.setup.json` | What setup did: if it made the settings file, its old mode, and a SHA-256 of each file it wrote |
+| `config.toml.kept`, `.kept-2` and so on | From `undo`: settings that you edited after setup. Timer files are kept in the same way |
+
+All have mode `0600`. New folders have `0700`. A link is refused in any of these paths below the home folder, and elsewhere too unless the system made it. The notes folder may not be a link, private, or the home folder itself; the folder above it must exist.
+
+Only the settings you chose are written. In TOML, comments and order stay, except inside a list of several lines that changes. A form that cannot be changed safely, such as `notes = {folder = "~/Notes"}`, is refused with the lines to change yourself. A settings file with a mistake is refused and stays as it is.
+
+| | Linux | macOS |
+|---|---|---|
+| Files | `~/.config/systemd/user/turiya-assistant.service` and `.timer` | `~/Library/LaunchAgents/dev.turiya.assistant.plist` |
+| When | 2 minutes after the computer starts, 15 minutes after each run, and at `time.brief` | When you sign in, every 900 seconds, and at `time.brief` |
+| Switched on with | `systemctl --user` `daemon-reload`, `enable`, `restart` | `launchctl bootstrap gui/UID` |
+| Switched off with | `systemctl --user disable --now`, `daemon-reload` | `launchctl bootout gui/UID/dev.turiya.assistant` |
+| Limits | Stops when you sign out, unless `loginctl enable-linger` is set | Not tried on a real Mac. macOS may refuse a background program access to Documents, Desktop or iCloud |
+
+The first run starts at once. A timer needs a source, and a secret in a file: it does not see environment variables. There is one timer for each user of the computer.
+
+`undo` switches the timer off, removes its files, and restores or removes the settings file. If the timer cannot be switched off, it stops there and changes nothing. If the copy of your old settings is gone, the settings stay as they are now. Empty folders stay, and so does the notes folder.
+
+`doctor --json` prints `version` (1), `ok`, and `checks`. Each check has `part`, `state` (`ok`, `warning` or `problem`), `text` and `fix`. A source that failed is a problem; one that has not loaded today, a missing source, and no run yet are warnings. A missing Open Brain is `ok`.
 
 ### A source plug-in
 
@@ -131,6 +170,8 @@ Each note has one or more blocks, from `<!-- x:NAME -->` to `<!-- /x:NAME -->`. 
 In what is written, a link stays a link only if it is `http`, `https` or `mailto`, or a path that stays in the notes folder and out of private folders, however it is written. Any other becomes plain text.
 
 ### `.turiya-assistant/status.json`
+
+`run` holds a lock on `.turiya-assistant/run.lock`, so a second `run` waits for the first.
 
 It has `version`, `run_at`, `ok`, and one entry for each of `steps`, `sources` and `optional`. `ok` is true when all five steps worked; a failed source or Open Brain does not change it. The file is replaced in one step and has mode `0600`.
 

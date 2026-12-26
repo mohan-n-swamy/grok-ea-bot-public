@@ -14,6 +14,9 @@ flowchart LR
     H -.-> K
     C & U & F & Q & A -.-> H["status.json"]
     O["Open Brain, optional"] -.-> H
+    G["setup, undo"] -->|writes, restores| T["Settings file"] --> C
+    G -->|only if chosen| M["systemd or launchd timer"] -->|every 15 min: run| C
+    D["doctor"] -.->|only looks| T & M & N & H
 ```
 
 `route.py` runs the steps in this order, for both `demo` and `run`. File archives what is about to leave, then writes the daily note, person notes and to-do list. Answer checks that they can be read back, because `ask` reads nothing else. Act writes the morning brief, which holds its proposals.
@@ -49,6 +52,16 @@ flowchart LR
 | Captures go to `Inbox.md` in their own block | `0.capture` is private by default, and the assistant must not open it |
 | The same capture twice in one day (UTC) is one row | A bot that got no reply can safely try again |
 | `capture` holds a lock while it adds a row | Two bots may save at the same moment, and neither row may be lost |
+| `setup` writes nothing before a yes, and the copy and the record go before everything else | A crash at any point can still be undone |
+| `undo` follows the record and does not guess | It takes back what setup did and nothing else. It never opens the notes folder |
+| What the person edited after setup is renamed and never removed | Their work is not ours to delete |
+| A settings file is changed line by line, read again and compared | The standard library cannot write TOML. A file in an unusual form is refused and stays as it was |
+| Each timer file names the settings file it was made for | That is how we know it is ours. A timer without that line, or for other settings, is left alone |
+| The timer names the Python that ran setup | A scheduler has a short `PATH`, and may find a Python that cannot read TOML |
+| Only `timers.py` starts a program, from a fixed list of commands and without a shell | A test compares the list, so nothing else can be started |
+| The background is off unless chosen | It reads and writes without asking, so the person must know |
+| `run` holds a lock | The timer and the person may start it at the same moment, and two at once could lose a row of the archive |
+| `doctor` uses no network | It can be run at any time. It checks the form of an address and the file of a password, and tries neither |
 
 The sections below describe the older engine.
 

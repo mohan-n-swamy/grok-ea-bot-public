@@ -32,3 +32,11 @@ jobs:
       - run: bin/turiya-assistant ask --vault "/tmp/notes" "What do I owe Priya?"
       - run: bin/turiya-assistant capture --vault "/tmp/notes" "Water the plants"
       - run: bin/turiya-assistant boot --vault "/tmp/notes"
+      - name: Setup, doctor and undo in a home folder of their own
+        run: |
+          export HOME=/tmp/home && mkdir -p "$HOME"
+          bin/turiya-assistant setup --dry-run --yes && test -z "$(ls -A "$HOME")"
+          bin/turiya-assistant setup --yes
+          bin/turiya-assistant doctor
+          bin/turiya-assistant undo --yes
+          test -d "$HOME/Notes"

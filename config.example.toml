@@ -1,6 +1,7 @@
 # Settings for turiya-assistant. Every line is optional.
 #
-# Copy this file to ~/.config/turiya-assistant/config.toml, or point to it with --config FILE.
+# The easy way: `turiya-assistant setup` asks, shows what it will write, and makes this file for you.
+# By hand: copy this file to ~/.config/turiya-assistant/config.toml, or point to it with --config FILE.
 # Python 3.9 and 3.10 cannot read TOML. There, write the same settings as JSON in config.json:
 #   {"owner": {"name": "Alex Doe"}, "notes": {"folder": "~/Notes"}}
 # To see the settings in use: turiya-assistant settings
@@ -22,6 +23,9 @@ include_default_private = true
 zone = "auto"
 work_start = "09:00"
 work_end = "18:00"
+# With the background timer, a run also starts at this time, so that the morning brief is there. After a change, run
+# `turiya-assistant setup` again.
+brief = "07:00"
 
 [bots]
 # The bots you will ask, by the names you call them.

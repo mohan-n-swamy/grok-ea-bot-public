@@ -16,6 +16,9 @@ bin/turiya-assistant ask --vault ./turiya-assistant-demo "What do I owe Priya?" 
 bin/turiya-assistant boot --vault ./turiya-assistant-demo   # the briefing a bot reads first; --json for JSON
 bin/turiya-assistant capture --vault ./turiya-assistant-demo "Ask Priya about the lease"   # save a thought in Inbox.md
 bin/turiya-assistant status --vault ./turiya-assistant-demo   # health of each step and source
+bin/turiya-assistant setup --dry-run    # the guided setup, without writing anything
+bin/turiya-assistant doctor             # check everything offline; --json for JSON
+bin/turiya-assistant undo --dry-run     # what undo would take back
 bin/turiya-assistant run                # the five steps on your own sources, from the settings
 bin/turiya-assistant settings           # show the settings in use
 python3 bin/ea-demo.py                  # run zero-credential shadow triage simulation
@@ -25,9 +28,10 @@ python3 -m unittest discover -s tests   # run every test
 
 ## Module Map
 
-  - `bin/turiya-assistant`: The `demo`, `run`, `status`, `boot`, `ask`, `capture` and `settings` commands
+  - `bin/turiya-assistant`: The `setup`, `doctor`, `undo`, `demo`, `run`, `status`, `boot`, `ask`, `capture` and `settings` commands
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
   - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `door.py` holds `boot` and `capture`; `vault.py` is the only module that opens notes
+  - `turiya_assistant/guide.py`: `setup` and `undo`. `edit.py` changes a settings file, `own.py` reads and writes our files outside the notes, `timers.py` makes and starts the background timer, and `doctor.py` checks it all
   - `docs/bots/`: What to paste into Grok, Claude, Gemini and ChatGPT. The text to copy is the same in all four
   - `turiya_assistant/sources/`: The real sources: `folder.py`, `ics.py`, `imap.py`, and `web.py` for the private calendar link
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
@@ -37,7 +41,7 @@ python3 -m unittest discover -s tests   # run every test
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo, route, sources, filing and door, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, route, sources, filing and door, setup and undo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 
 ## Invariants
 
@@ -45,5 +49,5 @@ python3 -m unittest discover -s tests   # run every test
 2. Deterministic business logic belongs in code and lookup tables, not inside LLM prompts.
 3. Update `docs/HLD.md`, `docs/LLD.md`, and `.env.example` in the same commit whenever an interface or environment variable changes.
 4. Run the repository smoke check and secret scan before opening a pull request.
-5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file and `/etc/localtime`. Only `sources/web.py` and `sources/imap.py` may use the network, and only to read. A password or private address never goes into the settings, a note, the status, an error or the output. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written. `boot`, `ask` and `capture` use no AI and no network, and `boot` never prints more than `--max-chars`. Nothing is deleted: a row that leaves the to-do list or a person's history is written to `Archive/` first.
+5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the samples of `demo`, the settings file, `/etc/localtime`, Obsidian's own list of folders, and what `own.py` holds: the settings, their backup, the record of setup and the timer files. Those are never opened through a link. Only `timers.py` may start a program, and only `systemctl` or `launchctl` with the fixed words in `COMMANDS`. `setup` writes nothing before a yes and nothing in a dry run. `undo` never opens the notes folder, and never removes a timer that names other settings or was edited. Only `sources/web.py` and `sources/imap.py` may use the network, and only to read. A password or private address never goes into the settings, a note, the status, an error or the output. A wrong setting is an error and is never skipped. A fault in one source, or in Open Brain, never stops the route. Text from a source goes through `md()` or `quote()` before it is written. `boot`, `ask` and `capture` use no AI and no network, and `boot` never prints more than `--max-chars`. Nothing is deleted: a row that leaves the to-do list or a person's history is written to `Archive/` first.
 6. No real person, employer or machine name anywhere in the repo. `tests/test_assistant_demo.py` checks for the known ones. `LICENSE` is the one exception.
