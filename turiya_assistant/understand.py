@@ -115,11 +115,20 @@ def _tasks(item: Item, me: Person, who: tuple[str, ...]):
         yield Task(task_id, mine, not request, who[0], clean(sentence), due_date(sentence, item.time.date()), item)
 
 
-def aimed_at_ai(item: Item) -> bool:
-    """The text or a name in it reads like an order to an AI. Senders choose their own names, so those count too."""
+def aimed_at_ai(item: Item, contacts: list[Contact]) -> bool:
+    """The text, a name or an address reads like an order to an AI. Senders choose their own, so those count too.
+
+    `contacts` are the people the item is filed under. Their note name and address can come from an earlier
+    message, and are written beside this one.
+    """
     texts = [clean(f"{item.title} {item.text}", 100_000)]
     for person in (item.sender, *item.to):
         texts += [clean(person.name, 100_000), file_name(person.name)]  # as sent, and as written in the notes
+    texts += [contact.note for contact in contacts]
+    addresses = [safe_address(person.email) for person in (item.sender, *item.to)]
+    for address in addresses + [contact.email for contact in contacts]:
+        # As in a note's file name, and in full with the punctuation read as spaces: a file name is cut short.
+        texts += [file_name(address), re.sub(r"[\W_]+", " ", address)]
     return any(AIMED_AT_AI.search(text) for text in texts)
 
 
@@ -136,7 +145,7 @@ def understand(items: list[Item], me: Person) -> Picture:
                     met.append(contact)
                     contact.items.append(item)
         others[item] = tuple(c.note for c in met)
-        if aimed_at_ai(item):
+        if aimed_at_ai(item, met):
             flagged.add(item)
         else:
             tasks.extend(_tasks(item, me, others[item]))

@@ -37,13 +37,14 @@ The only environment variables it uses are the standard `HOME` and `TZ`. The tab
 
 ### `turiya-assistant` settings
 
-The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `config.json`. Two files there are an error, because they could disagree about what is private. Without a file, the defaults apply.
+The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `config.json`. Two files there are an error, because they could disagree about what is private. A broken link or a folder that cannot be looked into, anywhere on the way there, is an error too. Without a file, the defaults apply.
 
 | Setting | Default | Rule |
 |---|---|---|
 | `owner.name`, `owner.email` | not set | An address needs a name |
 | `notes.folder` | not set | A full path, or one that starts with `~/`. `ask --vault` wins |
-| `notes.private` | `["private", "0.capture"]` | Folder names, not paths. The list replaces the default. `--private` adds to it |
+| `notes.private` | `[]` | Folder names, not paths. Added to the built-in `private` and `0.capture`. `--private` adds more |
+| `notes.include_default_private` | `true` | `false` drops the two built-in names, so only `notes.private` and `--private` apply |
 | `time.zone` | `"auto"` | `auto` uses `TZ`, then `/etc/localtime`. `--timezone` wins |
 | `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Not used yet |
 | `bots.names` | `[]` | Not used yet |

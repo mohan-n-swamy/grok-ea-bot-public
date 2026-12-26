@@ -19,6 +19,7 @@ class T(unittest.TestCase):
         (v / "9.restricted/secret.md").write_text("- [ ] private #task\n")
         os.environ.update(KNOWLEDGE_VAULT=str(v), GTD_TWIN_DATA=str(self.tmp / "data"), GTD_TWIN_ALERT_DIR=str(self.tmp / "bot-inbox-ea"), GTD_TWIN_TZ="UTC")
         os.environ.pop("GTD_TWIN_DRY", None)
+        os.environ.pop("GTD_OWNER_NAME", None)           # the computer running the tests may set it
         os.environ["GTD_TWIN_JOURNAL_WRITES"] = "1"      # legacy tests exercise direct writes; EA mode tested below
         sys.path.insert(0, str(ROOT))
         import twin.config, twin.people, twin.util, twin.store, twin.scanner, twin.desk, twin.surfaces, twin.hygiene
@@ -47,6 +48,23 @@ class T(unittest.TestCase):
         self.assertNotIn("<<", seen[0])
         with mock.patch.dict(os.environ, GTD_TWIN_TZ="Mars/Base"), self.assertRaises(SystemExit):
             importlib.reload(c); importlib.reload(u)
+
+    def test_a_blank_time_zone_means_this_computers_own(self):
+        import runpy, twin.config as c, twin.util as u
+        with mock.patch.dict(os.environ, GTD_TWIN_TZ=" "):
+            importlib.reload(c); importlib.reload(u)
+            runpy.run_path(str(ROOT / "bin" / "gtd-capture-digest.py"), run_name="digest")   # stops on a wrong zone
+        self.assertEqual(c.TZ_NAME, "")
+
+    def test_an_owner_name_set_on_this_computer_does_not_reach_the_tests(self):
+        with mock.patch.dict(os.environ, GTD_OWNER_NAME="Host Person"):
+            other = T("tearDown")
+            other.setUp()
+            try:
+                import twin.config as c
+                self.assertEqual(c.OWNER, "Owner")
+            finally:
+                other.tearDown()
 
     def test_ea_owns_journal_handoff_and_ticks_read(self):
         """Owner decision 2026-10-27: daily/weekly notes are written only by the EA; gtd-twin writes handoff files, reads ticks."""
@@ -814,9 +832,9 @@ class T(unittest.TestCase):
         import twin.email_adapter as e
         importlib.reload(e)
         meta = {"from": "Support Mail <support@x.in>", "to": "operator@ops.example.org", "cc": "", "labels": [],
-                "subject": "Ticket Updated - [Difficult Vein] BLR1004180"}
+                "subject": "Ticket Updated - [Sample Alert] LOC-01"}
         self.assertEqual(e.triage(meta)[0], "ignore")
-        self.assertEqual(e.triage(dict(meta, subject="#3925194 - [Citrate Vial Required] BLR"))[0], "ignore")
+        self.assertEqual(e.triage(dict(meta, subject="#100042 - [Sample Check] LOC"))[0], "ignore")
 
     def test_to_confirm_in_area_and_person_ticks_confirm(self):
         area, week = self._area_week()

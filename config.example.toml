@@ -11,9 +11,11 @@ email = "alex@acme.example"
 
 [notes]
 folder = "~/Notes"
-# Folder names that are never opened, at any depth. This list replaces the built-in one, which is
-# ["private", "0.capture"], so keep those two if you use them.
-private = ["private", "0.capture"]
+# Folder names that are never opened, at any depth. They are added to the built-in ones, "private" and
+# "0.capture", which stay private whatever you list here.
+private = ["Family"]
+# Set to false only to drop the built-in two. Then only the names listed above are private.
+include_default_private = true
 
 [time]
 # "auto" uses the time zone of this computer. Or give a name, such as "Europe/London".

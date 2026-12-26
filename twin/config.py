@@ -13,7 +13,7 @@ BACKUP_DAYS = 14
 LOCAL_BIN = HOME / ".local/bin"
 GWS = os.environ.get("GTD_TWIN_GWS") or shutil.which("gws") or "/opt/homebrew/bin/gws"
 SELF_EMAIL = os.environ.get("GTD_SELF_EMAIL", "operator@ops.example.org").lower()
-TZ_NAME = os.environ.get("GTD_TWIN_TZ", "")   # such as Europe/London; empty means this computer's own zone
+TZ_NAME = os.environ.get("GTD_TWIN_TZ", "").strip()   # such as Europe/London; empty means this computer's own zone
 OWNER = os.environ.get("GTD_OWNER_NAME", "").strip() or "Owner"   # the person the desk works for
 
 DAILY_DIR = VAULT / "2.journal/1.daily"

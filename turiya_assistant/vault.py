@@ -35,9 +35,13 @@ def private_names(names: tuple[str, ...]) -> frozenset[str]:
 
 
 def _named_parts(path: Path) -> tuple[str, ...]:
-    """The parts of a path that somebody named. macOS keeps /etc, /tmp and /var inside its own /private."""
+    """The parts of a path that somebody named. macOS keeps /etc, /tmp and /var inside its own /private.
+
+    Not when ".." comes straight after: /private/var/.. is /private itself.
+    """
     parts = path.parts
-    if sys.platform == "darwin" and parts[:2] == ("/", "private") and parts[2:3] in (("etc",), ("tmp",), ("var",)):
+    if (sys.platform == "darwin" and parts[:2] == ("/", "private") and parts[2:3] in (("etc",), ("tmp",), ("var",))
+            and parts[3:4] != ("..",)):
         return parts[2:]
     return parts
 
@@ -45,7 +49,10 @@ def _named_parts(path: Path) -> tuple[str, ...]:
 class Vault:
     def __init__(self, root: Path, private: tuple[str, ...] = DEFAULT_PRIVATE):
         self.private = private_names(private)
-        given = Path(root).expanduser().absolute()
+        try:
+            given = Path(root).expanduser().absolute()
+        except RuntimeError as err:  # ~someone who does not exist
+            raise VaultError(f"{root}: {err}") from None
         try:
             self.root = self._follow(given)
         except PrivateError:
@@ -66,6 +73,8 @@ class Vault:
             part = todo.pop()
             if part == "..":
                 here = here.parent
+                if self._is_private(here):  # going up can land in one, such as /private on macOS
+                    raise PrivateError
                 continue
             here /= part
             # With the next part, because on macOS /private alone does not yet say if it is the system's own.
@@ -84,6 +93,8 @@ class Vault:
             else:
                 here = here.parent
                 todo.extend(reversed(target.parts))
+        if self._is_private(here):
+            raise PrivateError
         return here
 
     def _path(self, rel: str) -> Path:

@@ -25,7 +25,7 @@ It comes last and will be off until you choose it. It needs an unofficial librar
 It writes only between its own markers, such as `<!-- x:todo -->` and `<!-- /x:todo -->`. Everything outside them stays as it was. The text between the markers is rewritten on each run, except that ticked boxes in the to-do list stay ticked.
 
 **Can I keep folders away from it?**
-Yes. It never opens folders named `private` or `0.capture`. Change that list in the settings file, or add to it with `--private NAME`. A link that passes through a private folder is refused as well.
+Yes. It never opens folders named `private` or `0.capture`. Add your own in the settings file or with `--private NAME`. Only `include_default_private = false` in the settings file drops the two built-in names. A link that passes through a private folder is refused as well.
 
 **Do I need Obsidian, Open Brain or a particular AI?**
 No. You need Python 3.9 or newer.

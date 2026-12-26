@@ -24,8 +24,8 @@ except ImportError:  # Python 3.9 and 3.10
 
 FOLDER = "~/.config/turiya-assistant"
 NAMES = ("config.toml", "config.json")
-KNOWN = {"owner": {"name", "email"}, "notes": {"folder", "private"}, "time": {"zone", "work_start", "work_end"},
-         "bots": {"names"}}
+KNOWN = {"owner": {"name", "email"}, "notes": {"folder", "private", "include_default_private"},
+         "time": {"zone", "work_start", "work_end"}, "bots": {"names"}}
 HOUR = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 
 
@@ -47,10 +47,31 @@ class Settings:
     bots: tuple[str, ...] = ()
 
 
+def _there(path: Path) -> bool:
+    """Is something at this path? "I cannot tell" is an error, never "no": the file may name private folders."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as err:
+        raise SettingsError(f"{path}: {err.strerror}") from None
+    return True
+
+
 def find() -> Path | None:
     """The settings file in its usual place. Two files could disagree about what is private, so that is an error."""
-    folder = Path(FOLDER).expanduser()
-    found = [folder / name for name in NAMES if os.path.lexists(folder / name)]  # a broken link is an error, not "none"
+    try:
+        folder = Path(FOLDER).expanduser()
+    except RuntimeError as err:
+        raise SettingsError(f"{FOLDER}: {err}") from None
+    for part in (*reversed(folder.parents), folder):
+        if not _there(part):
+            return None
+        try:
+            os.stat(part)  # follows a link, so a broken one on the way is an error
+        except OSError as err:
+            raise SettingsError(f"{part}: {err.strerror}") from None
+    found = [folder / name for name in NAMES if _there(folder / name)]  # a broken link is an error, not "none"
     if len(found) > 1:
         raise SettingsError(f"{folder} holds both {' and '.join(NAMES)}. Keep one of them.")
     return found[0] if found else None
@@ -122,7 +143,12 @@ def _build(raw: dict, source: Path | None) -> Settings:
             vault = Path()
         if not vault.is_absolute():
             raise SettingsError("notes.folder must be a full path, or start with ~/")
-    private = names("notes", "private", DEFAULT_PRIVATE)
+    keep_defaults = raw.get("notes", {}).get("include_default_private", True)
+    if not isinstance(keep_defaults, bool):
+        raise SettingsError("notes.include_default_private must be true or false")
+    private = names("notes", "private", ())
+    if keep_defaults:
+        private = tuple(dict.fromkeys((*DEFAULT_PRIVATE, *private)))
     private_names(private)
 
     start, end = text("time", "work_start", "09:00"), text("time", "work_end", "18:00")
@@ -136,7 +162,10 @@ def _build(raw: dict, source: Path | None) -> Settings:
 
 def load(path: Path | None = None) -> Settings:
     """The settings in this file, or in the usual place, or the defaults if there is no file there."""
-    path = path.expanduser() if path else find()
+    try:
+        path = path.expanduser() if path else find()
+    except RuntimeError as err:  # ~someone who does not exist
+        raise SettingsError(f"{path}: {err}") from None
     if path is None:
         return _build({}, None)
     raw = _parse(path)

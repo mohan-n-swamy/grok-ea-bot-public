@@ -19,7 +19,7 @@ def _settings(args) -> Settings:
     """The settings file, with the flags on top. --private only ever adds, so a flag cannot open a private folder."""
     chosen = settings.load(args.config)
     chosen = replace(chosen, private=tuple(dict.fromkeys((*chosen.private, *args.private))))
-    if getattr(args, "timezone", None):
+    if getattr(args, "timezone", None) is not None:
         name, zone, found = settings.choose_zone(args.timezone)
         chosen = replace(chosen, zone_name=name, zone=zone, zone_found=found)
     if getattr(args, "vault", None):
@@ -30,7 +30,7 @@ def _settings(args) -> Settings:
 def _show(args) -> int:
     chosen = _settings(args)
     private_names(chosen.private)
-    print(f"Settings from {chosen.source}\n" if chosen.source else
+    print(f"Settings from {clean(str(chosen.source), 4096)}\n" if chosen.source else
           f"There is no settings file in {settings.FOLDER}, so these are the defaults.\n")
     owner = chosen.owner
     for label, value in (

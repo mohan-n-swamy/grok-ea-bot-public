@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from turiya_assistant.clock import zone_or_system  # noqa: E402
 
-TZ = zone_or_system(os.environ.get("GTD_TWIN_TZ", ""))
+TZ = zone_or_system(os.environ.get("GTD_TWIN_TZ", "").strip())
 HOME = Path.home()
 VAULT = Path(os.environ.get("KNOWLEDGE_VAULT", HOME / "vaults/KnowledgeGarden"))
 DB = Path(os.environ.get("GTD_TWIN_DATA", HOME / ".local/share/gtd-twin")) / "actions.db"
