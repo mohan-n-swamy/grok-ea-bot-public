@@ -127,11 +127,13 @@ class Demo(Case):
         self.assertIn("0 notes changed", out)
 
     def test_two_folders_get_identical_bytes(self):
+        def content():                                                  # how long a step took is measured, so it differs
+            return {k: re.sub(rb'"duration_ms": \d+', b"", v[0]) for k, v in self.snapshot().items()}
         self.demo()
-        first = {k: v[0] for k, v in self.snapshot().items()}
+        first = content()
         self.vault = self.tmp / "other"
         self.demo()
-        self.assertEqual({k: v[0] for k, v in self.snapshot().items()}, first)
+        self.assertEqual(content(), first)
 
     def test_links_between_notes_lead_somewhere(self):
         self.demo()
@@ -714,19 +716,22 @@ class SettingsFile(Case):
         self.assertIn("There is no settings file", out)
         self.assertEqual(shown, {"Owner": "not set", "Notes folder": "not set", "Private folders": "private, 0.capture",
                                  "Time zone": "Europe/London (from this computer)", "Working hours": "09:00 to 18:00",
-                                 "Bots": "none"})
+                                 "Bots": "none", "Sources folder": "not set", "Switched off": "none",
+                                 "Open Brain": "off"})
 
     def test_the_example_file_works_and_json_says_the_same(self):
         self.env["TZ"] = "Etc/UTC"
         example = ROOT / "config.example.toml"
         same = {"owner": {"name": "Alex Doe", "email": "alex@acme.example"},
                 "notes": {"folder": "~/Notes", "private": ["Family"], "include_default_private": True},
-                "time": {"zone": "auto", "work_start": "09:00", "work_end": "18:00"}, "bots": {"names": ["Assistant"]}}
+                "time": {"zone": "auto", "work_start": "09:00", "work_end": "18:00"}, "bots": {"names": ["Assistant"]},
+                "sources": {"off": []}, "open_brain": {"enabled": False}}
         shown, _ = self.shown("--config", self.config(same))
         self.assertEqual(shown, {"Owner": "Alex Doe <alex@acme.example>", "Notes folder": str(self.home / "Notes"),
                                  "Private folders": "private, 0.capture, Family",
                                  "Time zone": "Etc/UTC (from this computer)",
-                                 "Working hours": "09:00 to 18:00", "Bots": "Assistant"})
+                                 "Working hours": "09:00 to 18:00", "Bots": "Assistant",
+                                 "Sources folder": "not set", "Switched off": "none", "Open Brain": "off"})
         if tomllib:
             self.assertEqual(self.shown("--config", example)[0], shown)
         else:
@@ -984,8 +989,8 @@ class NoWayToSend(unittest.TestCase):
     """The scan covers the whole repo, this file too, so the banned names are put together from pieces."""
     CALLS = re.compile("|".join(("send" + r"Message\s*\(", "send" + r"mail\s*\(", "smtp" + "lib",
                                  "post" + r"Message\s*\(", r"(?:messages|drafts)\(\)\s*\." + "send")))
-    ALLOWED = {"__future__", "argparse", "collections", "dataclasses", "datetime", "hashlib", "html", "json", "math",
-               "os", "pathlib", "re", "sys", "tempfile", "tomllib", "unicodedata", "zoneinfo", "turiya_assistant"}
+    ALLOWED = {"__future__", "argparse", "collections", "contextlib", "dataclasses", "datetime", "hashlib", "html", "json", "math",
+               "os", "pathlib", "re", "sys", "tempfile", "time", "tomllib", "unicodedata", "zoneinfo", "turiya_assistant"}
     # Calls in allowed modules that would start a program or delete a note.
     BANNED_NAMES = {"system", "popen", "fork", "rmtree", "rmdir", "removedirs", "remove", "eval", "exec",
                     "__import__", "import_module"}

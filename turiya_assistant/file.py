@@ -41,9 +41,13 @@ def section(title: str, lines: list[str], empty: str) -> str:
 def not_loaded(one: Loaded, now: datetime) -> str:
     """The health line of a source that failed."""
     if one.since is None:
-        return f"not loaded since {now:%H:%M} (first try: {one.error})"
+        return f"not loaded since {now:%H:%M} (first try: {md(one.error)})"
     on = "" if one.since.date() == now.date() else f" on {short(one.since.date())}"
-    return f"not loaded since {one.since:%H:%M}{on} ({one.error})"
+    return f"not loaded since {one.since:%H:%M}{on} ({md(one.error)})"
+
+
+def _health(one: Loaded, now: datetime) -> str:
+    return "switched off" if one.off else not_loaded(one, now) if one.error else f"loaded at {one.since:%H:%M}"
 
 
 def ticked(todo: bytes) -> set[str]:
@@ -69,22 +73,24 @@ def _message(item: Item, picture: Picture) -> str:
     return f"- {item.time:%H:%M} {people} · {_said(item, picture.others[item])}{source_link(item)}{flag}"
 
 
-def _meeting(item: Item, picture: Picture, up: str = "../") -> str:
-    people = ", ".join(person_link(n, up) for n in picture.others[item]) or "only you"
+def _meeting(item: Item, picture: Picture, outside: frozenset[Item]) -> str:
+    people = ", ".join(person_link(n) for n in picture.others[item]) or "only you"
     end = f"–{item.end:%H:%M}" if item.end else ""
+    late = " · outside your working hours" if item in outside else ""
     flag = FLAG if item in picture.flagged else ""
-    return f"- {item.time:%H:%M}{end} {quote(item.title)} with {people}{source_link(item)}{flag}"
+    return f"- {item.time:%H:%M}{end} {quote(item.title)} with {people}{late}{source_link(item)}{flag}"
 
 
-def daily_note(loaded: list[Loaded], picture: Picture, now: datetime) -> dict[str, str]:
-    health = [f"- {one.source.capitalize()}: " +
-              (not_loaded(one, now) if one.error else f"loaded at {one.since:%H:%M}") for one in loaded]
+def daily_note(loaded: list[Loaded], picture: Picture, now: datetime, outside: frozenset[Item]) -> dict[str, str]:
+    """`outside` holds the meetings that are outside the working hours."""
+    health = [f"- {one.source.capitalize()}: {_health(one, now)}" for one in loaded]
     blocks = {"day": f"# {day(now.date())}\n\n" + section("Sources", health, "")}
     for one in loaded:
         today = [i for i in one.items if i.time.date() == now.date()]
-        render = _meeting if one.source == "calendar" else _message
-        empty = "Nothing to show, because this did not load." if one.error else "Nothing today."
-        blocks[one.source] = section(one.source.capitalize(), [render(i, picture) for i in today], empty)
+        lines = [_meeting(i, picture, outside) if one.source == "calendar" else _message(i, picture) for i in today]
+        empty = ("Nothing to show, because this is switched off." if one.off else
+                 "Nothing to show, because this did not load." if one.error else "Nothing today.")
+        blocks[one.source] = section(one.source.capitalize(), lines, empty)
     return blocks
 
 
@@ -113,9 +119,9 @@ def todo_list(picture: Picture, done: set[str], today: date) -> dict[str, str]:
 
 
 def morning_brief(loaded: list[Loaded], picture: Picture, open_: list[Task], proposals: list[Proposal],
-                  now: datetime) -> dict[str, str]:
+                  now: datetime, outside: frozenset[Item]) -> dict[str, str]:
     today = now.date()
-    meetings = [_meeting(i, picture) for one in loaded if one.source == "calendar"
+    meetings = [_meeting(i, picture, outside) for one in loaded if one.source == "calendar"
                 for i in one.items if i.time.date() == today]
     due = ["- " + _task(t, "../", today) for t in open_ if t.mine and t.due and t.due <= today]
     waiting = ["- " + _task(t, "../", today) for t in open_ if not t.mine]

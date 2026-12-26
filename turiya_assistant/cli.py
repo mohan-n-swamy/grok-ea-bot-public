@@ -4,15 +4,17 @@ from __future__ import annotations
 import argparse
 import sys
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
-from . import file, settings
+from . import demo, file, route, settings
 from .answer import ask
-from .collect import SourceError
-from .demo import SAMPLES, run
-from .text import clean
+from .collect import Setup, SourceError, file_sources
 from .settings import Settings, SettingsError
-from .vault import Vault, VaultError, private_names
+from .text import clean
+from .vault import STATUS, Vault, VaultError, private_names
+
+DEMO_FOLDER = Path("turiya-assistant-demo")
 
 
 def _settings(args) -> Settings:
@@ -30,6 +32,16 @@ def _settings(args) -> Settings:
     return chosen
 
 
+def _notes(chosen: Settings) -> Vault:
+    """The person's own notes folder. It must be there: a mistyped path must not start a second one."""
+    if chosen.vault is None:
+        raise VaultError("Which notes? Give --vault DIR, or set notes.folder in the settings file.")
+    vault = Vault(chosen.vault, chosen.private)
+    if not vault.root.is_dir():
+        raise VaultError(f"There is no notes folder at {vault.root}")
+    return vault
+
+
 def _show(args) -> int:
     chosen = _settings(args)
     private_names(chosen.private)
@@ -42,7 +54,10 @@ def _show(args) -> int:
             ("Private folders", ", ".join(chosen.private) or "none"),
             ("Time zone", chosen.zone_name + (" (from this computer)" if chosen.zone_found else "")),
             ("Working hours", f"{chosen.work_start} to {chosen.work_end}"),
-            ("Bots", ", ".join(chosen.bots) or "none")):
+            ("Bots", ", ".join(chosen.bots) or "none"),
+            ("Sources folder", str(chosen.sources or "not set")),
+            ("Switched off", ", ".join(chosen.off) or "none"),
+            ("Open Brain", "on" if chosen.open_brain else "off")):
         print(f"  {label:<17}{clean(value, 4096)}")
     return 0
 
@@ -50,7 +65,7 @@ def _show(args) -> int:
 def _demo(args) -> int:
     chosen = _settings(args)
     vault = Vault(args.out, chosen.private)
-    result = run(vault, args.samples, chosen)
+    result = demo.run(vault, args.samples, chosen)
     print(f"Sample notes are in {vault.root}\n")
     print(f"  Daily note      {result.daily}")
     print(f"  Person notes    {', '.join(result.people) or 'none'}")
@@ -58,6 +73,10 @@ def _demo(args) -> int:
     print(f"  Morning brief   {result.brief}\n")
     print(f"{result.changed} notes changed. Nothing was sent. All the people and messages are invented.")
     print(f'Next: turiya-assistant ask --vault "{vault.root}" "What do I owe Priya?"')
+    return _warn(result)
+
+
+def _warn(result: route.Result) -> int:
     for line in result.missing:
         print(f"Warning: {line}", file=sys.stderr)
     for line in result.problems:
@@ -65,13 +84,70 @@ def _demo(args) -> int:
     return 1 if result.problems else 0
 
 
-def _ask(args) -> int:
+def _run(args) -> int:
     chosen = _settings(args)
-    if chosen.vault is None:
-        raise VaultError("Which notes? Give --vault DIR, or set notes.folder in the settings file.")
-    vault = Vault(chosen.vault, chosen.private)
-    if not vault.root.is_dir():
-        raise VaultError(f"There is no notes folder at {vault.root}")
+    if args.sample:  # never into notes.folder: sample data does not belong in real notes
+        vault = Vault(args.vault or DEMO_FOLDER, chosen.private)
+        result = demo.run(vault, demo.SAMPLES, chosen)
+    else:
+        if chosen.sources is None:
+            raise SettingsError("sources.folder is not set. Set it, or try the sample data with: run --sample")
+        if chosen.owner is None:
+            raise SettingsError("owner.name is not set, so I cannot tell your messages from other people's")
+        vault = _notes(chosen)
+        inbox = Vault(chosen.sources, chosen.private)  # so a private folder is not opened here either
+        now = datetime.now(chosen.zone).replace(tzinfo=None)
+        result = route.run(vault, file_sources(inbox.load, chosen.off), Setup(now, chosen.owner), chosen,
+                           route.open_brain(chosen))
+    print(f"Notes are in {clean(str(vault.root), 4096)}\n\n{_report(result.status)}\n")
+    print(f"{result.changed} notes changed. Nothing was sent.")
+    if chosen.bots:
+        print(f"Your bots can read these notes with `turiya-assistant ask`: {clean(', '.join(chosen.bots))}")
+    return _warn(result)
+
+
+def _status(args) -> int:
+    vault = _notes(_settings(args))
+    status = vault.load_own(STATUS)
+    if not status:
+        print("The route has not run on these notes yet, or its status file is damaged.")
+        return 1
+    print(_report(status))
+    return 0 if status["ok"] is True else 1
+
+
+def _when(stamp: str) -> str:
+    return f"{datetime.fromisoformat(stamp):%Y-%m-%d %H:%M}"
+
+
+def _row(name: str, entry: dict, unit: str) -> str:
+    state = clean(entry["state"])
+    line = (f"  {clean(name).capitalize():<12}{state:<9}{int(entry['items_count']):>5} {unit:<8}"
+            f"{int(entry['duration_ms']):>6} ms")
+    if state == route.OK:
+        return line
+    last = f"last worked {_when(entry['last_ok'])}" if entry["last_ok"] else "has not worked yet"
+    return f"{line}   {last}" + (f" ({clean(entry['last_error'])})" if state == route.FAILED else "")
+
+
+def _report(status: dict) -> str:
+    """The status file as text. Somebody may have damaged or edited the file, so its form is not taken for granted."""
+    units = {"collect": "items", "understand": "to-dos", "file": "notes", "answer": "notes", "act": "ideas"}
+    try:
+        lines = [f"Route {'finished' if status['ok'] is True else 'FAILED'} at {_when(status['run_at'])}", "", "Steps"]
+        lines += [_row(name, status["steps"][name], units[name]) for name in route.STEPS]
+        lines += ["", "Sources", *(_row(name, entry, "items") for name, entry in sorted(status["sources"].items()))]
+        brain = status["optional"].get("open_brain")
+        if brain:  # not there if Collect itself stopped
+            reason = f" ({clean(brain['last_error'])})" if brain["state"] == route.UNAVAILABLE else ""
+            lines += ["", f"Open Brain    {clean(brain['state'])}{reason}"]
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        raise VaultError(f"{STATUS} is damaged. The next run writes a new one.") from None
+    return "\n".join(lines)
+
+
+def _ask(args) -> int:
+    vault = _notes(_settings(args))
     hits = ask(vault, args.question)
     if not hits:
         print("I found nothing about that in your notes.")
@@ -87,8 +163,9 @@ def _ask(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="turiya-assistant", description="Executive Assistant - Turiya version. "
-                                     "This release has the demo and offline questions. It sends nothing.")
+    parser = argparse.ArgumentParser(prog="turiya-assistant", description="Executive Assistant - Turiya version. It "
+                                     "turns mail, calendar and chat files into notes, and answers from them. It sends "
+                                     "nothing.")
     commands = parser.add_subparsers(dest="command", required=True)
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--config", type=Path, metavar="FILE",
@@ -98,11 +175,22 @@ def main(argv: list[str] | None = None) -> int:
     timed = argparse.ArgumentParser(add_help=False)
     timed.add_argument("--timezone", metavar="ZONE", help="such as Europe/London, or auto for this computer's own")
 
-    demo = commands.add_parser("demo", parents=[shared, timed], help="build a sample notes folder; no login, AI or network")
-    demo.add_argument("--out", type=Path, default=Path("turiya-assistant-demo"), metavar="DIR",
-                      help="where to put the sample notes (default: ./turiya-assistant-demo)")
-    demo.add_argument("--samples", type=Path, default=SAMPLES, metavar="DIR", help="use your own copy of the sample data")
-    demo.set_defaults(run=_demo)
+    sample = commands.add_parser("demo", parents=[shared, timed], help="build a sample notes folder; no login, AI or network")
+    sample.add_argument("--out", type=Path, default=DEMO_FOLDER, metavar="DIR",
+                        help=f"where to put the sample notes (default: ./{DEMO_FOLDER})")
+    sample.add_argument("--samples", type=Path, default=demo.SAMPLES, metavar="DIR",
+                        help="use your own copy of the sample data")
+    sample.set_defaults(run=_demo)
+
+    whole = commands.add_parser("run", parents=[shared, timed], help="run the five steps on your source files")
+    whole.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")
+    whole.add_argument("--sample", action="store_true",
+                       help=f"use the sample data, and put the notes in --vault or ./{DEMO_FOLDER}")
+    whole.set_defaults(run=_run)
+
+    health = commands.add_parser("status", parents=[shared], help="show how the last run went; changes nothing")
+    health.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")
+    health.set_defaults(run=_status)
 
     question = commands.add_parser("ask", parents=[shared], help="answer from the notes; no AI or network")
     question.add_argument("--vault", type=Path, metavar="DIR", help="the notes folder (default: from the settings)")

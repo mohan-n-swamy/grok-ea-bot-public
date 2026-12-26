@@ -5,7 +5,8 @@ license: "MIT"
 keywords: [executive-assistant, gtd, ai-agents, personal-assistant, task-automation, email-triage, workflow-automation, second-brain, python, systemd]
 capabilities:
   - "`turiya-assistant demo` builds a daily note, person notes, a to-do list and a morning brief from sample data, and `turiya-assistant ask` answers from them, with no login, AI or network (`turiya_assistant/`)."
-  - "One settings file (`config.example.toml`) for the owner, notes folder, private folders, time zone, working hours and bot names. A wrong setting is refused."
+  - "One settings file (`config.example.toml`) for the owner, notes folder, private folders, time zone, working hours, bot names and sources. A wrong setting is refused."
+  - "`turiya-assistant run` takes your own calendar, mail and chat files through five steps, and `turiya-assistant status` shows the health of each step and source. A broken source does not stop the others, and Open Brain is optional."
   - "Stateful GTD Desk (`twin/desk.py`, `twin/store.py`, `twin/scanner.py`) mapping multi-message email threads into deduplicated matter files with explicit next owners and due dates."
   - "Automated Pre-Meeting Briefs (`twin/meetings.py`, `twin/people.py`) resolving calendar attendees against historical threads and open commitments."
   - "Fail-closed `ActionBroker` (`ea_shadow/broker.py`) with 4-digit integer state codes (`1000 EXECUTED`, `1010 DRY-RUN`, `1050 BLOCKED: pause`, `1060 BLOCKED: budget`)."
@@ -27,6 +28,7 @@ inputs_required:
 quickstart:
   - "bin/turiya-assistant demo --out ./turiya-assistant-demo   # build sample notes; no login, AI or network"
   - "bin/turiya-assistant ask --vault ./turiya-assistant-demo \"What do I owe Priya?\"   # answer from the notes"
+  - "bin/turiya-assistant status --vault ./turiya-assistant-demo   # health of each step and source"
   - "python3 bin/ea-demo.py                  # run zero-credential shadow triage simulation"
   - "python3 ea_shadow/run.py || true        # verify fail-closed preflight exit 78 until SOURCE.md is configured"
   - "python3 -m unittest discover -s tests   # run every test"
@@ -34,7 +36,7 @@ quickstart:
 
 # Executive Assistant - Turiya version — Machine-Readable Agent Guide
 
-Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: a demo on sample data with offline answers. It sends nothing.
+Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: it runs on sample data, or on files you export yourself, and answers offline. It does not connect to an account yet. It sends nothing.
 
 The repo also holds an older, separate engine: a fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
 
@@ -44,9 +46,9 @@ Giving an autonomous LLM direct write access to your email, calendar, and notes 
 
 <architecture_map>
 Key modules and entry points in this repository:
-  - `bin/turiya-assistant`: The `demo`, `ask` and `settings` commands
+  - `bin/turiya-assistant`: The `demo`, `run`, `status`, `ask` and `settings` commands
   - `config.example.toml`, `turiya_assistant/settings.py`: The settings file; `clock.py` finds the time zone
-  - `turiya_assistant/`: The five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
+  - `turiya_assistant/`: `route.py` runs the five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
   - `twin/email_adapter.py`: Read-only email normalization and thread grouping adapter
@@ -54,7 +56,7 @@ Key modules and entry points in this repository:
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: Tests covering the assistant demo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 </architecture_map>
 
 <inputs_and_configuration>

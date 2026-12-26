@@ -6,11 +6,15 @@ A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) 
 
 ```mermaid
 flowchart LR
-    S["Sample mail, calendar, chat"] -->|read-only| C[Collect] --> U[Understand] --> A["Act: propose only"] --> F[File]
-    U --> F --> N["Notes folder (Markdown)"] --> Q["Answer: ask"]
+    S["Sources: calendar, mail, chat"] -->|read-only| C[Collect] --> U[Understand] --> F[File] --> Q[Answer] --> A["Act: propose only"]
+    F --> N["Notes folder (Markdown)"]
+    A -->|morning brief| N
+    N --> K["ask"]
+    C & U & F & Q & A -.-> H["status.json"]
+    O["Open Brain, optional"] -.-> H
 ```
 
-Act runs before File because its proposals are written into the morning brief.
+`route.py` runs the steps in this order, for both `demo` and `run`. File writes the daily note, person notes and to-do list. Answer checks that they can be read back, because `ask` reads nothing else. Act writes the morning brief, which holds its proposals.
 
 | Decision | Reason |
 |---|---|
@@ -20,6 +24,10 @@ Act runs before File because its proposals are written into the morning brief.
 | Check names as well as text for orders to an AI | Senders choose their own names. The label is a hint; the safety is that nothing can act |
 | Escape incoming text when it is written | A message cannot close a marker, start a task, load a remote image or run a query in a notes app |
 | Keep each source's last good records in `.turiya-assistant/state.json` | When a source fails, its tasks stay and the note can say when it last worked. This file holds message text, so treat it like the notes |
+| `demo` and `run` differ only in where the files, the time and the user come from | One engine cannot behave in two ways |
+| A source is a name and a function that returns records | Any fault in it is caught in one place, and only the kind of fault is recorded: its message may hold a path or someone's words |
+| Open Brain is not a step | It cannot make the route fail. Its state is "not configured", "optional: unavailable" or "ok" |
+| A status that differs only in durations is not written | The same run twice changes no file |
 | Damaged markers stop that one note | Guessing where a block ends could destroy the person's text |
 
 The sections below describe the older engine.

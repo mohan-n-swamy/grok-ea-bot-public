@@ -26,3 +26,15 @@ work_end = "18:00"
 [bots]
 # The bots you will ask, by the names you call them.
 names = ["Assistant"]
+
+[sources]
+# `turiya-assistant run` reads calendar.json, mail.json and chat.json from this folder, and never changes them. They
+# have the same form as the files in turiya_assistant/samples. A folder you marked private is not opened here either.
+# folder = "~/Turiya sources"
+# Sources you do not want: "calendar", "mail" or "chat".
+off = []
+
+[open_brain]
+# Optional, and the assistant is complete without it. No adapter ships yet, so true only shows
+# "optional: unavailable" in the status.
+enabled = false

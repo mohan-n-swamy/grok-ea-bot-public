@@ -6,15 +6,17 @@ This document defines the module responsibilities, environment contract, and ope
 
 | Path | Responsibility |
 |---|---|
-| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo`, `ask` and `settings` commands |
+| `bin/turiya-assistant`, `turiya_assistant/cli.py` | The `demo`, `run`, `status`, `ask` and `settings` commands |
 | `turiya_assistant/settings.py`, `config.example.toml` | The settings file: read, checked, and refused if anything in it is wrong |
 | `turiya_assistant/clock.py` | Finds the time zone of this computer. `twin/` uses it too |
-| `turiya_assistant/collect.py` | Collect: the `Item` contract, and the fallback to the last good load |
+| `turiya_assistant/route.py` | Runs the five steps for `demo` and `run`, and records their health |
+| `turiya_assistant/demo.py` | Gives the sample data, time and user to the route |
+| `turiya_assistant/collect.py` | Collect: the `Source` and `Item` contract, and the fallback to the last good load |
 | `turiya_assistant/understand.py` | Understand: people, requests, promises and due dates |
 | `turiya_assistant/file.py`, `text.py` | File: the four outputs, and the escaping of incoming text |
 | `turiya_assistant/answer.py` | Answer: word matching over the notes |
 | `turiya_assistant/act.py` | Act: proposals only |
-| `turiya_assistant/vault.py` | The only module that opens notes: private folders, markers, state |
+| `turiya_assistant/vault.py` | The only module that opens notes: private folders, markers, state and status |
 | `turiya_assistant/samples/` | Invented sample data. `demo.json` sets the time and the user |
 | `twin/desk.py` | Core GTD matter triage, status transitions, and action-item extraction |
 | `twin/meetings.py` | Calendar invite reader and attendee-context pre-meeting brief generator |
@@ -23,13 +25,15 @@ This document defines the module responsibilities, environment contract, and ope
 | `ea_shadow/broker.py` | Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps |
 | `ea_shadow/run.py` | Fail-closed preflight checker and `SOURCE.template.md` contract |
 | `bin/ea-demo.py` | Standalone local simulation of shadow triage and audit logging |
-| `tests/` | Tests covering the assistant demo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
+| `tests/` | Tests covering the assistant demo and route, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates |
 
 ### `turiya-assistant` commands
 
 | Command | Exit codes |
 |---|---|
 | `demo [--out DIR] [--samples DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` done, also when a source failed (see the warning); `1` a note could not be written; `2` could not run |
+| `run [--sample] [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | As for `demo` |
+| `status [--vault DIR] [--config FILE] [--private NAME]` | `0` the last run finished, also when a source failed; `1` a step failed, or there was no run yet; `2` could not run |
 | `ask [--vault DIR] [--config FILE] [--private NAME] "QUESTION"` | `0` answered; `1` nothing found; `2` could not run |
 | `settings [--vault DIR] [--timezone ZONE] [--config FILE] [--private NAME]` | `0` shown; `2` a setting is wrong |
 
@@ -42,16 +46,42 @@ The file is `--config FILE`, or `~/.config/turiya-assistant/config.toml` or `con
 | Setting | Default | Rule |
 |---|---|---|
 | `owner.name`, `owner.email` | not set | An address needs a name |
-| `notes.folder` | not set | A full path, or one that starts with `~/`. `ask --vault` wins |
+| `notes.folder` | not set | A full path, or one that starts with `~/`. `--vault` wins. `run`, `status` and `ask` need the folder to exist |
 | `notes.private` | `[]` | Folder names, not paths. Added to the built-in `private` and `0.capture`. `--private` adds more |
 | `notes.include_default_private` | `true` | `false` drops the two built-in names, so only `notes.private` and `--private` apply |
 | `time.zone` | `"auto"` | `auto` uses `TZ`, then `/etc/localtime`. `--timezone` wins |
-| `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Not used yet |
-| `bots.names` | `[]` | Not used yet |
+| `time.work_start`, `time.work_end` | `"09:00"`, `"18:00"` | Two different times. The end may be on the next day. Meetings outside them are marked in the daily note and the brief |
+| `bots.names` | `[]` | Shown at the end of `run` |
+| `sources.folder` | not set | A full path, or one that starts with `~/`. Holds `calendar.json`, `mail.json` and `chat.json` for `run` |
+| `sources.off` | `[]` | `calendar`, `mail` or `chat`. Drops the stored copies of its messages, so its to-dos leave the list |
+| `open_brain.enabled` | `false` | `true` shows "optional: unavailable", because no adapter ships yet |
 
-An unknown or wrong setting stops the command with exit code `2` before any note is opened. `demo` never writes to `notes.folder`: sample data does not belong in real notes.
+An unknown or wrong setting stops the command with exit code `2` before any note is opened. `demo` and `run --sample` never write to `notes.folder` unless you name that folder yourself: sample data does not belong in real notes.
 
 A `demo.json` of your own may leave out `me` and `now`. They then come from `owner` and from the clock in `time.zone`.
+
+### A source plug-in
+
+`Source(name, read)` in `collect.py`. `read()` returns a list of records, or raises `SourceError` with a reason that is safe to write into the notes. `read=None` means switched off. A record that breaks the contract fails its whole source, so nothing goes missing quietly.
+
+| Field of a record | Meaning |
+|---|---|
+| `id` | Text that stays the same on every run |
+| `time`, `end` | Local time without a zone, such as `2026-03-02T08:30`. `end` is optional |
+| `from`, `to` | The people: one, and a list. Each has a `name`, and an `email` if known |
+| `title`, `text`, `link` | Text. Only a plain `https` link is written |
+
+### `.turiya-assistant/status.json`
+
+It has `version`, `run_at`, `ok`, and one entry for each of `steps`, `sources` and `optional`. `ok` is true when all five steps worked; a failed source or Open Brain does not change it. The file is replaced in one step and has mode `0600`.
+
+| Field of an entry | Meaning |
+|---|---|
+| `state` | Steps: `ok`, `failed`, `not run`. Sources: `ok`, `failed`, `off`. Open Brain: `ok`, `not configured`, `optional: unavailable` |
+| `last_ok` | When it last worked, or null |
+| `last_error`, `last_error_at` | The latest fault, kept after it works again, or null |
+| `duration_ms` | How long it took. If nothing else in the file changed, the earlier durations stay |
+| `items_count` | Collect and sources: items in use, with those kept from the last good load. Understand: to-dos. File and Answer: notes. Act: proposals |
 
 ## 2. Environment Variable Contract
 

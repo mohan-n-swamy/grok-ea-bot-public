@@ -2,7 +2,7 @@
 
 It reads your mail, calendar and chats, writes what matters into your own notes, and any AI you use can answer from them.
 
-**Today you can try the demo.** It uses invented sample data. Reading your real mail, calendar or chats is not built yet.
+**Today you can try the demo, or run it on files you export yourself.** It cannot connect to a mail, calendar or chat account yet.
 
 ## Try it
 
@@ -25,6 +25,21 @@ You get a folder of plain Markdown files:
 | `Briefs/2026-03-02.md` | Today's meetings, what is due, and suggested actions |
 
 To remove it, delete the folder you gave to `--out`.
+
+## Run it on your own files
+
+`turiya-assistant run` takes the same five steps as the demo, on your files and into your notes folder. For now you make the files yourself: `calendar.json`, `mail.json` and `chat.json`, in the form of the ones in [`turiya_assistant/samples`](turiya_assistant/samples). Times are local times, without a zone.
+
+Set `owner.name`, `notes.folder` and `sources.folder` in the [settings](#settings). The notes folder must exist already. Then:
+
+```bash
+bin/turiya-assistant run      # run the five steps and show how each one went
+bin/turiya-assistant status   # show the last run again; changes nothing
+```
+
+`run --sample` does the same with the sample data, and never writes to your `notes.folder`.
+
+`status` shows for each step and source if it worked, when it last worked, how long it took and how many items it had. The same facts are in `.turiya-assistant/status.json` in the notes folder, which only you can open. Open Brain is optional: without it the status says "not configured", and nothing fails.
 
 ## How it works
 
@@ -52,19 +67,22 @@ bin/turiya-assistant settings   # show what is in use
 
 | Setting | Default | Used today by |
 |---|---|---|
-| `owner.name`, `owner.email` | not set | `demo`, when your own samples do not name the user |
-| `notes.folder` | not set | `ask`, when you leave out `--vault` |
-| `notes.private` | none | `demo` and `ask`. Added to `private` and `0.capture`, which are always on |
+| `owner.name`, `owner.email` | not set | `run`, and `demo` when your own samples do not name the user |
+| `notes.folder` | not set | `run`, `status` and `ask`, when you leave out `--vault` |
+| `notes.private` | none | Every command. Added to `private` and `0.capture`, which are always on |
 | `notes.include_default_private` | `true` | `false` drops `private` and `0.capture`, so only your list is private |
-| `time.zone` | `auto`, the zone of this computer | `demo`, when your own samples do not fix the time |
-| `time.work_start`, `time.work_end` | `09:00`, `18:00` | Nothing yet |
-| `bots.names` | none | Nothing yet |
+| `time.zone` | `auto`, the zone of this computer | `run`, and `demo` when your own samples do not fix the time |
+| `time.work_start`, `time.work_end` | `09:00`, `18:00` | `run` and `demo` mark meetings outside these hours |
+| `bots.names` | none | `run` names them when it says that the notes are ready |
+| `sources.folder` | not set | `run` |
+| `sources.off` | none | `run` and `demo` skip these: `calendar`, `mail` or `chat` |
+| `open_brain.enabled` | `false` | `run` and `demo`. No adapter ships yet, so `true` shows "optional: unavailable" |
 
 Flags win over the file. `--private` only adds to the list, and listing your own folders does not open the built-in ones. A misspelled setting is an error, so a typing mistake cannot open a private folder. TOML needs Python 3.11 or newer; on 3.9 and 3.10, write the same settings as JSON in `config.json`.
 
 ## What is not built yet
 
-Real sources (Gmail, calendar, a folder), a setup guide, a background timer, `doctor` and `undo`. WhatsApp comes last, read-only and off until you choose it. The [product requirements](docs/PRD.md) list the status of each part.
+Sources that connect by themselves (Gmail, calendar, a folder of notes), a setup guide, a background timer, `doctor` and `undo`. WhatsApp comes last, read-only and off until you choose it. The [product requirements](docs/PRD.md) list the status of each part.
 
 ## Run the tests
 

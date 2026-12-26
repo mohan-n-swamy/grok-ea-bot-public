@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from .collect import Item, Person
 from .text import clean, file_name, fold, safe_address
@@ -64,9 +64,22 @@ def due_date(text: str, said_on: date) -> date | None:
             return date.fromisoformat(m[1])
         except ValueError:
             return None
-    if m[2]:
-        return said_on + timedelta(days=m[2].lower() == "tomorrow")
-    return said_on + timedelta(days=(DAYS.index(m[3].lower()) - said_on.weekday()) % 7)
+    days = m[2].lower() == "tomorrow" if m[2] else (DAYS.index(m[3].lower()) - said_on.weekday()) % 7
+    try:
+        return said_on + timedelta(days=days)
+    except OverflowError:  # a sender can date a message 9999-12-31
+        return None
+
+
+def outside_hours(item: Item, start: time, end: time) -> bool:
+    """Is any part of this meeting outside the working hours? They may end on the next day."""
+    opens = datetime.combine(item.time.date(), start)
+    if opens > item.time:
+        opens -= timedelta(days=1)
+    closes = datetime.combine(opens.date(), end)
+    if closes <= opens:
+        closes += timedelta(days=1)
+    return item.time >= closes or (item.end is not None and item.end > closes)
 
 
 class _Contacts:

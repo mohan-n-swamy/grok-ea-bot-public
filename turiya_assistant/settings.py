@@ -13,7 +13,7 @@ from datetime import tzinfo
 from pathlib import Path
 
 from .clock import named_zone, system_zone
-from .collect import Person
+from .collect import SOURCES, Person
 from .text import safe_address
 from .vault import DEFAULT_PRIVATE, VaultError, private_names
 
@@ -25,7 +25,8 @@ except ImportError:  # Python 3.9 and 3.10
 FOLDER = "~/.config/turiya-assistant"
 NAMES = ("config.toml", "config.json")
 KNOWN = {"owner": {"name", "email"}, "notes": {"folder", "private", "include_default_private"},
-         "time": {"zone", "work_start", "work_end"}, "bots": {"names"}}
+         "time": {"zone", "work_start", "work_end"}, "bots": {"names"}, "sources": {"folder", "off"},
+         "open_brain": {"enabled"}}
 HOUR = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 
 
@@ -45,6 +46,9 @@ class Settings:
     work_start: str = "09:00"
     work_end: str = "18:00"
     bots: tuple[str, ...] = ()
+    sources: Path | None = None     # the folder with calendar.json, mail.json and chat.json
+    off: tuple[str, ...] = ()       # sources that are switched off
+    open_brain: bool = False
 
 
 def _there(path: Path) -> bool:
@@ -128,26 +132,32 @@ def _build(raw: dict, source: Path | None) -> Settings:
             raise SettingsError(f"{table}.{key} must be a list of names in quotes")
         return tuple(v.strip() for v in value)
 
+    def folder(table: str) -> Path | None:
+        value = text(table, "folder")
+        if not value:
+            return None
+        try:
+            path = Path(value).expanduser()
+        except RuntimeError:  # ~someone who does not exist
+            path = Path()
+        if not path.is_absolute():
+            raise SettingsError(f"{table}.folder must be a full path, or start with ~/")
+        return path
+
+    def switch(table: str, key: str, default: bool) -> bool:
+        value = raw.get(table, {}).get(key, default)
+        if not isinstance(value, bool):
+            raise SettingsError(f"{table}.{key} must be true or false")
+        return value
+
     owner, email = text("owner", "name"), text("owner", "email").lower()
     if email and not owner:
         raise SettingsError("owner.email needs owner.name too")
     if email and not safe_address(email):
         raise SettingsError("owner.email is not a mail address")
 
-    folder = text("notes", "folder")
-    vault = None
-    if folder:
-        try:
-            vault = Path(folder).expanduser()
-        except RuntimeError:  # ~someone who does not exist
-            vault = Path()
-        if not vault.is_absolute():
-            raise SettingsError("notes.folder must be a full path, or start with ~/")
-    keep_defaults = raw.get("notes", {}).get("include_default_private", True)
-    if not isinstance(keep_defaults, bool):
-        raise SettingsError("notes.include_default_private must be true or false")
     private = names("notes", "private", ())
-    if keep_defaults:
+    if switch("notes", "include_default_private", True):
         private = tuple(dict.fromkeys((*DEFAULT_PRIVATE, *private)))
     private_names(private)
 
@@ -156,8 +166,14 @@ def _build(raw: dict, source: Path | None) -> Settings:
         raise SettingsError("time.work_start and time.work_end must be two different times such as 09:00 and 18:00")
     zone_name, zone, zone_found = choose_zone(text("time", "zone", "auto"))
 
-    return Settings(zone, zone_name, zone_found, source, Person(owner, email) if owner else None, vault, private,
-                    start, end, names("bots", "names", ()))
+    off = names("sources", "off", ())
+    for name in off:
+        if name not in SOURCES:
+            raise SettingsError(f"sources.off: there is no source called {name}. The sources are {', '.join(SOURCES)}.")
+
+    return Settings(zone, zone_name, zone_found, source, Person(owner, email) if owner else None, folder("notes"),
+                    private, start, end, names("bots", "names", ()), folder("sources"), off,
+                    switch("open_brain", "enabled", False))
 
 
 def load(path: Path | None = None) -> Settings:
