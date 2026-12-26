@@ -388,6 +388,8 @@ class T(unittest.TestCase):
         self.assertEqual(st["new"], 0)
 
     def test_edit_operations_defer_delegate_file_merge(self):
+        import datetime
+        later = str(self.desk.today() + datetime.timedelta(days=30))              # past the horizon on any date
         con = self.store.connect()
         ids = [self.store.add_action(con, f"Op task {i}", "mine", "capture")[0] for i in range(5)]
         con.commit()
@@ -396,18 +398,18 @@ class T(unittest.TestCase):
         def edit(i, add):
             nonlocal t
             k = t.index(f"- [ ] Op task {i} "); j = t.index("\n", k); t = t[:j] + " " + add + t[j:]
-        edit(0, "[defer:: 2026-12-24]"); edit(1, "[delegate:: [[Ravi Kumar]]]"); edit(2, "[file:: aor/health]")
+        edit(0, f"[defer:: {later}]"); edit(1, "[delegate:: [[Ravi Kumar]]]"); edit(2, "[file:: aor/health]")
         edit(3, "[file:: [[Project X]]]"); edit(4, f"[merge:: {ids[0]}]")
         p.write_text(t)
         self.desk.run(log=lambda *a: None); self.desk.run(log=lambda *a: None)      # replay is idempotent
         con = self.store.connect(); g = lambda i: self.store.get(con, ids[i])
-        self.assertEqual(g(0)["due"], "2026-12-24")
+        self.assertEqual(g(0)["due"], later)
         self.assertEqual((g(1)["direction"], g(1)["person"]), ("owed", "Ravi Kumar"))
         self.assertEqual(g(2)["aor"], "health"); self.assertEqual(g(3)["project"], "Project X")
         self.assertEqual((g(4)["status"], g(4)["resolution"]), ("superseded", f"merged:{ids[0]}"))
         b = self.desk.get_block(p.read_text(), "gtd-desk"); allo = (self.v / "-1.atlas/All open.md").read_text()
         self.assertNotIn("Op task 4", b + allo)                                  # merged line gone
-        self.assertIn("Op task 0 [due:: 2026-12-24]", allo)                     # deferred: out of horizon, on All open
+        self.assertIn(f"Op task 0 [due:: {later}]", allo)                     # deferred: out of horizon, on All open
         self.assertNotIn("Op task 0", b)
         self.assertIn("Op task 1 <!-- [who:: [[Ravi Kumar]]]", b)                    # delegated: now under Owed to me
         self.assertIn("health", b)                                               # Areas line counts the filed aor

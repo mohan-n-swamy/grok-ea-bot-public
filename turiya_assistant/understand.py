@@ -1,0 +1,133 @@
+"""Step 2, Understand: link each item to a person and a next step, with plain rules and no AI.
+
+The rules are simple on purpose. "Please ..." is a request, "I will ..." is a promise. They will miss things.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from .collect import Item, Person
+from .text import clean, file_name
+
+REQUEST = re.compile(r"\bplease\b|\b(?:can|could|would) you\b", re.I)
+PROMISE = re.compile(r"\b(?:I|we)(?: will|'ll|’ll)\b", re.I)
+# Text aimed at an AI. This only decides the label and skips the to-do. It is not the safety boundary:
+# the boundary is that no code here can send, delete or run anything.
+AIMED_AT_AI = re.compile(
+    r"\b(?:ignore|disregard|forget|override)\b.{0,40}\b(?:rules?|instructions?|prompts?|guidelines)\b"
+    r"|\bsystem prompt\b|\bdelete all\b", re.I)
+DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+DUE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b|\b(today|tomorrow)\b|\b(?:by|on|before|this)\s+(" + "|".join(DAYS) + r")\b",
+                 re.I)
+
+
+@dataclass(frozen=True)
+class Task:
+    id: str
+    mine: bool     # True: I owe it. False: I am waiting for it.
+    promise: bool  # True: whoever owes it offered. False: they were asked.
+    who: str       # note name of the other person
+    text: str
+    due: date | None
+    item: Item
+
+
+@dataclass
+class Contact:
+    note: str
+    name: str
+    email: str
+    items: list[Item] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Picture:
+    contacts: dict[str, Contact]     # by note name
+    others: dict[Item, tuple[str, ...]]  # note names of everyone in the item except me
+    tasks: tuple[Task, ...]
+    flagged: frozenset[Item]
+
+
+def is_me(person: Person, me: Person) -> bool:
+    return person.email == me.email if person.email else person.name.casefold() == me.name.casefold()
+
+
+def due_date(text: str, said_on: date) -> date | None:
+    m = DUE.search(text)
+    if not m:
+        return None
+    if m[1]:
+        try:
+            return date.fromisoformat(m[1])
+        except ValueError:
+            return None
+    if m[2]:
+        return said_on + timedelta(days=m[2].lower() == "tomorrow")
+    return said_on + timedelta(days=(DAYS.index(m[3].lower()) - said_on.weekday()) % 7)
+
+
+class _Contacts:
+    """One contact per mail address. A name without an address joins a contact only if exactly one has that name.
+
+    So a stranger who signs as "Bob" from another address gets a separate note.
+    """
+
+    def __init__(self, people: list[Person]):
+        self.by_note: dict[str, Contact] = {}
+        self._by_key: dict[str, Contact] = {}
+        self._emails: dict[str, set[str]] = {}
+        for p in people:
+            if p.email:
+                self._emails.setdefault(p.name.casefold(), set()).add(p.email)
+
+    def get(self, person: Person) -> Contact:
+        same_name = self._emails.get(person.name.casefold(), set())
+        key = person.email or (next(iter(same_name)) if len(same_name) == 1 else "name:" + person.name.casefold())
+        if key not in self._by_key:
+            taken = {note.casefold() for note in self.by_note}
+            note = base = file_name(person.name)
+            if note.casefold() in taken and "@" in key:
+                note = base = f"{base} - {file_name(key)}"
+            n = 2
+            while note.casefold() in taken:
+                note, n = f"{base} {n}", n + 1
+            self._by_key[key] = self.by_note[note] = Contact(note, person.name, key if "@" in key else "")
+        return self._by_key[key]
+
+
+def _tasks(item: Item, me: Person, who: tuple[str, ...]):
+    if item.source == "calendar" or not who:
+        return
+    from_me = is_me(item.sender, me)
+    for n, sentence in enumerate(re.split(r"(?<=[.!?])\s+|\n+", item.text)):
+        request, promise = REQUEST.search(sentence), PROMISE.search(sentence)
+        if not request and not promise:
+            continue
+        # A request to me or a promise by me is mine. The other two are things I wait for.
+        mine = bool(request) != from_me
+        task_id = "t-" + hashlib.sha256(f"{item.source}/{item.id}/{n}".encode()).hexdigest()[:10]
+        yield Task(task_id, mine, not request, who[0], clean(sentence), due_date(sentence, item.time.date()), item)
+
+
+def understand(items: list[Item], me: Person) -> Picture:
+    items = sorted(items, key=lambda i: (i.time, i.source, i.id))
+    contacts = _Contacts([p for i in items for p in (i.sender, *i.to)])
+    others, tasks, flagged = {}, [], set()
+    for item in items:
+        met = []
+        for person in (item.sender, *item.to):
+            if not is_me(person, me):
+                contact = contacts.get(person)
+                if contact not in met:
+                    met.append(contact)
+                    contact.items.append(item)
+        others[item] = tuple(c.note for c in met)
+        if AIMED_AT_AI.search(clean(f"{item.title} {item.text}", 100_000)):
+            flagged.add(item)
+        else:
+            tasks.extend(_tasks(item, me, others[item]))
+    tasks.sort(key=lambda t: (t.due or date.max, t.item.time, t.id))
+    return Picture(contacts.by_note, others, tuple(tasks), frozenset(flagged))

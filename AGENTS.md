@@ -1,21 +1,27 @@
-# AGENTS.md — Autonomous Executive Assistant & GTD Operating Loop
+# AGENTS.md — Executive Assistant - Turiya version
 
 Read this file first before modifying `grok-ea-bot-public`.
 
 ## Purpose
 
-A fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
+Reads your mail, calendar and chats, writes what matters into your own notes, and lets any AI answer from them. Today: a demo on sample data with offline answers. It sends nothing.
+
+The repo also holds an older, separate engine: a fail-closed, self-hosted AI Executive Assistant and GTD (Getting Things Done) operating loop that triages email threads into stateful matters, generates pre-meeting briefs from calendar invites and semantic memory, chases open commitments, and enforces `PAUSE`, `DRY-RUN`, token-budget, and outbox-isolation guardrails outside model discretion.
 
 ## Commands
 
 ```bash
+bin/turiya-assistant demo --out ./turiya-assistant-demo   # build sample notes; no login, AI or network
+bin/turiya-assistant ask --vault ./turiya-assistant-demo "What do I owe Priya?"   # answer from the notes
 python3 bin/ea-demo.py                  # run zero-credential shadow triage simulation
 python3 ea_shadow/run.py || true        # verify fail-closed preflight exit 78 until SOURCE.md is configured
-pytest -q tests/                        # run all 71 GTD twin + broker containment tests
+python3 -m unittest discover -s tests   # run every test
 ```
 
 ## Module Map
 
+  - `bin/turiya-assistant`: The `demo` and `ask` commands
+  - `turiya_assistant/`: The five steps: `collect.py`, `understand.py`, `file.py`, `answer.py`, `act.py`; `vault.py` is the only module that opens notes
   - `twin/desk.py`: Core GTD matter triage, status transitions, and action-item extraction
   - `twin/meetings.py`: Calendar invite reader and attendee-context pre-meeting brief generator
   - `twin/email_adapter.py`: Read-only email normalization and thread grouping adapter
@@ -23,7 +29,7 @@ pytest -q tests/                        # run all 71 GTD twin + broker containme
   - `ea_shadow/broker.py`: Integer-coded `ActionBroker` enforcing `PAUSE`, `DRY_RUN`, and per-run token/request caps
   - `ea_shadow/run.py`: Fail-closed preflight checker and `SOURCE.template.md` contract
   - `bin/ea-demo.py`: Standalone local simulation of shadow triage and audit logging
-  - `tests/`: 71-test suite covering GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
+  - `tests/`: Tests covering the assistant demo, GTD matter lifecycle, duplicate supersession, OB exclusions, and broker gates
 
 ## Invariants
 
@@ -31,3 +37,4 @@ pytest -q tests/                        # run all 71 GTD twin + broker containme
 2. Deterministic business logic belongs in code and lookup tables, not inside LLM prompts.
 3. Update `docs/HLD.md`, `docs/LLD.md`, and `.env.example` in the same commit whenever an interface or environment variable changes.
 4. Run the repository smoke check and secret scan before opening a pull request.
+5. In `turiya_assistant/`: use the standard library only, never add a way to send, and never open a file outside `vault.py` except the sample sources. Text from a source goes through `md()` or `quote()` before it is written.

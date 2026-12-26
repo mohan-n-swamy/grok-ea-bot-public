@@ -1,0 +1,29 @@
+[
+  {
+    "id": "h-001",
+    "time": "2026-02-27T17:45",
+    "from": {"name": "Bob Martin"},
+    "to": [{"name": "Alex Doe"}],
+    "title": "Bob Martin",
+    "text": "I'll send the supplier list by Monday.",
+    "link": "https://chat.example.com/h-001"
+  },
+  {
+    "id": "h-002",
+    "time": "2026-03-02T08:10",
+    "from": {"name": "Alice Chen"},
+    "to": [{"name": "Alex Doe"}],
+    "title": "Alice Chen",
+    "text": "The interview room is booked for tomorrow.",
+    "link": "https://chat.example.com/h-002"
+  },
+  {
+    "id": "h-003",
+    "time": "2026-03-02T08:20",
+    "from": {"name": "Priya Shah"},
+    "to": [{"name": "Alex Doe"}],
+    "title": "Priya Shah",
+    "text": "Please bring the chair colours to our call today.",
+    "link": "https://chat.example.com/h-003"
+  }
+]

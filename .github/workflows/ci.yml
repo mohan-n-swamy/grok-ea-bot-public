@@ -1,0 +1,35 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        suite: [test_assistant_demo, test_twin, test_open_action_dups, test_capture_ob_exclusion, test_ea_broker]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # test_assistant_demo holds the guard that fails if a send call appears anywhere in the repo.
+      - run: python -m unittest tests.${{ matrix.suite }} -v
+
+  oldest-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - run: python -m unittest tests.test_assistant_demo
+      - run: bin/turiya-assistant demo --out "$RUNNER_TEMP/notes"
+      - run: bin/turiya-assistant ask --vault "$RUNNER_TEMP/notes" "What do I owe Priya?"
