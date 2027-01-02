@@ -9,11 +9,14 @@ permissions:
 
 jobs:
   tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - runs-on: [self-hosted, linux, x64, annapurna]
+          - runs-on: macos-latest
+    runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,12 +27,12 @@ jobs:
 
   # The WhatsApp reader is optional. Its tests use a stand-in for the library, so nothing is installed and nothing connects.
   whatsapp-reader:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         node: [22, 24]
-    runs-on: ${{ matrix.os }}
+    runs-on: [self-hosted, linux, x64, annapurna]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -49,8 +52,11 @@ jobs:
         working-directory: readers/whatsapp
 
   oldest-python:
-    runs-on: ubuntu-latest
-    container: python:3.9-slim  # the runner image no longer offers 3.9
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, annapurna]
+    container:
+      image: python:3.9-slim  # the runner image no longer offers 3.9
+      options: --user 1000:1000
     steps:
       - uses: actions/checkout@v4
       - run: python -m unittest discover -s tests -v
